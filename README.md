@@ -5,3 +5,8 @@ Tablet-App für die Badberatung vor Ort: Foto vom jetzigen Bad aufnehmen, Vigour
 - Frontend: `index.html` (statisch, GitHub Pages)
 - Backend: Supabase-Projekt „Claude Gehirn“ (Tabellen `bad_*`, Speicher `bad-fotos`, `bad-produktbilder`)
 - Edge Function: `supabase/functions/bad-generieren` (Secret `GEMINI_API_KEY`, optional `GEMINI_IMAGE_MODEL`)
+
+## 3D-Plan (Reiter im Kundenprojekt)
+- `plan3d.js`: Grundriss-Editor (Rechteck/L-Form, Tür, Fenster, Dachschräge) und eigener WebGL-Renderer ohne externe Bibliotheken
+- Kundenansicht (Fliesen, Boden, Armaturen, Möbel, Kostenrahmen) und Installateuransicht (Geberit-GIS-Rahmen, Trinkwasser kalt/warm, Abwasser DN 50/100 mit 2 % Gefälle zum Strang, Längen, Kollisionen)
+- Speicherung in Tabelle `bad_plaene` (Fallback: lokal im Browser)

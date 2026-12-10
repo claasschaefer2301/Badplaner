@@ -94,6 +94,23 @@ table.liste th,table.liste td{padding:8px 6px;border-bottom:1px solid var(--lini
 table.liste input[type=number]{min-height:38px;width:110px;padding:6px 8px}
 .tabwrap{overflow-x:auto}
 .mini{width:56px;height:56px;object-fit:cover;border-radius:6px;background:var(--linie);display:block}
+/* Reiter und 3D-Plan */
+.reiter{display:flex;gap:4px;border-bottom:2px solid var(--linie)}
+.reiterknopf{border:0;background:transparent;font:inherit;font-weight:600;color:var(--grau);padding:10px 16px;min-height:46px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}
+.reiterknopf[aria-selected="true"]{color:var(--blau);border-bottom-color:var(--blau)}
+.reiterknopf:focus-visible{outline:2px solid var(--welle);outline-offset:-2px}
+.p3leiste{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+.p3umschalter{display:flex;flex-wrap:wrap;gap:6px}
+.p3canvaswrap{position:relative;border-radius:10px;overflow:hidden;background:#f4f7fc}
+#p3canvas{display:block;width:100%;height:min(62vh,560px);touch-action:none;cursor:grab}
+.p3geh{position:absolute;right:10px;bottom:38px;display:flex;flex-direction:column;gap:6px}
+.p3geh .btn{min-width:46px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.p3tipp{position:absolute;left:10px;bottom:8px;margin:0;font-size:.78rem;color:var(--grau);background:rgba(255,255,255,.85);padding:2px 8px;border-radius:999px}
+.p3legende{gap:14px;font-size:.85rem}
+.p3legende span{display:inline-flex;align-items:center;gap:6px}
+.p3legende i,.p3dot{display:inline-block;width:18px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
+#p3svg{max-height:460px}
+details.p3raum summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
 footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;color:var(--grau)}
 </style>
 </head>
@@ -114,6 +131,7 @@ footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="plan3d.js?v=2"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -124,7 +142,7 @@ const KAT_ORDER = Object.keys(KAT);
 const STUFEN = ["basis","komfort","premium"];
 const ASPECTS = [["1:1",1],["4:3",4/3],["3:4",3/4],["3:2",3/2],["2:3",2/3],["16:9",16/9],["9:16",9/16],["5:4",5/4],["4:5",4/5]];
 
-const S = { bausteine:[], bau:{}, user:null, projekte:[], projekt:null, bilder:[], urls:{}, produkte:[], einst:{}, auswahlFoto:null, stufe:"komfort", haken:{}, wunsch:"", groesse:"1K", busy:false, fehler:"" };
+const S = { tab:"foto", bausteine:[], bau:{}, user:null, projekte:[], projekt:null, bilder:[], urls:{}, produkte:[], einst:{}, auswahlFoto:null, stufe:"komfort", haken:{}, wunsch:"", groesse:"1K", busy:false, fehler:"" };
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const eur = v => v==null ? "–" : Number(v).toLocaleString("de-DE",{style:"currency",currency:"EUR",maximumFractionDigits:0});
@@ -286,16 +304,35 @@ function preis(st){
   return { mat, fehlt, bau, bauFehlt, bauAnzahl:bauListe.length, pauschale:Number(e.pauschale_eur||0), von:basis*(1-sp), bis:basis*(1+sp), ps };
 }
 
+function projektKopf(){
+  return `
+    <div class="zeile"><button class="btn klein text" id="zurueck">← Projekte</button></div>
+    <div><h1>${esc(S.projekt.kunde)}</h1><span class="leise">${esc(S.projekt.ort||"")}</span></div>
+    <div class="reiter" role="tablist" aria-label="Planungsart">
+      <button role="tab" class="reiterknopf" data-tab="foto" aria-selected="${S.tab!=="plan"}">Foto-Entwurf</button>
+      <button role="tab" class="reiterknopf" data-tab="plan" aria-selected="${S.tab==="plan"}">3D-Plan</button>
+    </div>
+    ${S.fehler?`<div class="fehler">${esc(S.fehler)}</div>`:""}`;
+}
+function bindeKopf(){
+  document.getElementById("zurueck").onclick = ()=>{ S.projekt=null; lade(async()=>{ await ladeProjekte(); geh("projekte"); }); };
+  app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{ if(S.tab===b.dataset.tab) return; S.tab=b.dataset.tab; render(); });
+}
+function renderPlan(){
+  app.innerHTML = `<div class="stapel">${projektKopf()}<div id="p3box" class="stapel"></div></div>`;
+  bindeKopf();
+  if(!window.Plan3D){ document.getElementById("p3box").innerHTML = `<div class="fehler">Der 3D-Plan konnte nicht geladen werden. Bitte die Seite neu laden.</div>`; return; }
+  window.Plan3D.zeige(document.getElementById("p3box"), { sb, projekt:S.projekt, produkte:S.produkte, bausteine:S.bausteine, einst:S.einst, eur });
+}
 function renderProjekt(){
+  if(S.tab==="plan") return renderPlan();
   const vorher = S.bilder.filter(b=>b.art==="vorher");
   const foto = S.bilder.find(b=>b.id===S.auswahlFoto);
   const nachher = S.bilder.filter(b=>b.art==="nachher" && b.vorher_id===S.auswahlFoto).reverse();
   const st = S.stufe, e = S.einst[st]||{}, pr = preis(st);
   app.innerHTML = `
   <div class="stapel">
-    <div class="zeile"><button class="btn klein text" id="zurueck">← Projekte</button></div>
-    <div><h1>${esc(S.projekt.kunde)}</h1><span class="leise">${esc(S.projekt.ort||"")}</span></div>
-    ${S.fehler?`<div class="fehler">${esc(S.fehler)}</div>`:""}
+    ${projektKopf()}
 
     ${foto ? `
     <section class="karte stapel bildbuehne">
@@ -370,7 +407,7 @@ function renderProjekt(){
 ` : ""}
   </div>`;
 
-  document.getElementById("zurueck").onclick = ()=>{ S.projekt=null; lade(async()=>{ await ladeProjekte(); geh("projekte"); }); };
+  bindeKopf();
   document.getElementById("kamera").onchange = ev => lade(()=>hochladen([...ev.target.files]));
   app.querySelectorAll(".foto[data-id]").forEach(b=>b.onclick=()=>{ S.auswahlFoto=b.dataset.id; render(); });
   if(!foto) return;

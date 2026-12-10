@@ -1,0 +1,1210 @@
+/* Schaefer Badplaner – 3D-Plan
+   Grundriss-Editor (SVG) + eigener kleiner WebGL-Renderer, ohne externe Bibliotheken.
+   Koordinaten im Plan: x nach rechts, y nach unten, Meter. In 3D: Welt-x = x, Welt-z = y, Welt-y = Höhe. */
+(function () {
+"use strict";
+
+/* ====================================================================== */
+/* Hilfen                                                                  */
+/* ====================================================================== */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r2 = v => Math.round(v * 100) / 100;
+const fmtM = v => r2(v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
+const fmtCm = v => Math.round(v * 100) + " cm";
+const WAND = i => String.fromCharCode(65 + i);
+const uid = () => Math.random().toString(36).slice(2, 9);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hex = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+
+const TYPEN = {
+  wc:            { name: "Wand-WC",              kurz: "WC", w: 0.36, d: 0.54, farbe: "#ffffff" },
+  waschtisch:    { name: "Waschtisch",           kurz: "WT", w: 0.60, d: 0.48, farbe: "#ffffff" },
+  dusche:        { name: "Dusche",               kurz: "DU", w: 1.20, d: 0.90, farbe: "#eef3f8" },
+  wanne:         { name: "Badewanne",            kurz: "BW", w: 1.70, d: 0.75, farbe: "#ffffff" },
+  vorwand:       { name: "Vorwand Geberit GIS",  kurz: "VW", w: 1.20, d: 0.20, farbe: "#d9dfe9" },
+  heizkoerper:   { name: "Badheizkörper",        kurz: "HK", w: 0.60, d: 0.10, farbe: "#f4f4f4" },
+  waschmaschine: { name: "Waschmaschine",        kurz: "WM", w: 0.60, d: 0.60, farbe: "#ffffff" },
+};
+const NASS = { wc: 1, waschtisch: 1, dusche: 1, wanne: 1, waschmaschine: 1 };
+
+/* Gestaltung für die Kundenansicht */
+const WANDFLIESEN = {
+  weiss:    { name: "Weiß 30×60",        farbe: "#f3f3f1", fuge: "#dcdcd8", w: 0.60, h: 0.30 },
+  hellgrau: { name: "Hellgrau 60×120",   farbe: "#d8d9d7", fuge: "#c4c5c2", w: 0.60, h: 1.20 },
+  beige:    { name: "Sand 30×60",        farbe: "#e2d6c3", fuge: "#cfc2ad", w: 0.60, h: 0.30 },
+  anthrazit:{ name: "Anthrazit 60×120",  farbe: "#5a5d61", fuge: "#4a4d51", w: 0.60, h: 1.20 },
+  gruen:    { name: "Salbei 7,5×30",     farbe: "#a9b8a3", fuge: "#e8ebe4", w: 0.075, h: 0.30 },
+};
+const BOEDEN = {
+  eiche:    { name: "Holzoptik Eiche",   farbe: "#b08a62", art: "holz" },
+  beton:    { name: "Betongrau 60×60",   farbe: "#9c9a95", fuge: "#86847f", w: 0.6, h: 0.6, art: "fliese" },
+  anthrazit:{ name: "Anthrazit 60×60",   farbe: "#4e5054", fuge: "#3f4144", w: 0.6, h: 0.6, art: "fliese" },
+  weiss:    { name: "Weiß 30×30",        farbe: "#eeeeea", fuge: "#d3d3cf", w: 0.3, h: 0.3, art: "fliese" },
+};
+const ARMATUREN = { chrom: { name: "Chrom", farbe: "#c9ced4", glanz: 1 }, schwarz: { name: "Schwarz matt", farbe: "#262628", glanz: 0.25 } };
+const MOEBEL = { eiche: { name: "Eiche", farbe: "#a27a52" }, weiss: { name: "Weiß", farbe: "#f1f1ef" }, anthrazit: { name: "Anthrazit", farbe: "#45484d" } };
+
+/* Leitungen (Installateuransicht) */
+const MEDIEN = {
+  kw:     { name: "Trinkwasser kalt",  farbe: "#1f8a4c", r: 0.010 },
+  ww:     { name: "Trinkwasser warm",  farbe: "#d0352b", r: 0.010 },
+  aw50:   { name: "Abwasser DN 50",    farbe: "#7a6a58", r: 0.025 },
+  aw100:  { name: "Abwasser DN 100",   farbe: "#5d4f40", r: 0.055 },
+};
+
+function standardPlan() {
+  return {
+    v: 1,
+    raum: {
+      form: "rechteck", laenge: 2.80, breite: 2.20, hoehe: 2.50, lL: 0.90, lB: 0.80, ecke: "ro",
+      tuer: { wand: 2, pos: 0.50, breite: 0.80 },
+      fenster: { wand: 0, pos: 1.55, breite: 0.80, bruestung: 1.10, hoehe: 1.00 },
+      schraege: null,
+    },
+    strang: { wand: 1, pos: 0.05 },
+    objekte: [
+      { id: uid(), typ: "dusche", x: 0.60, y: 0.45, rot: 0, w: 1.20, d: 0.90, opt: { bodengleich: true } },
+      { id: uid(), typ: "vorwand", x: 2.70, y: 1.05, rot: 90, w: 1.30, d: 0.20, opt: { hoch: "halb" } },
+      { id: uid(), typ: "wc", x: 2.33, y: 0.95, rot: 90, w: 0.36, d: 0.54, opt: {} },
+      { id: uid(), typ: "waschtisch", x: 0.24, y: 1.55, rot: 270, w: 0.60, d: 0.48, opt: { unterschrank: true, spiegel: true } },
+    ],
+    gestaltung: { wand: "weiss", boden: "eiche", armatur: "chrom", moebel: "eiche", fliesenhoehe: "raum" },
+    stufe: "komfort",
+  };
+}
+
+/* ====================================================================== */
+/* Geometrie des Raums                                                      */
+/* ====================================================================== */
+function polygon(r) {
+  const L = r.laenge, B = r.breite;
+  if (r.form !== "L") return [[0, 0], [L, 0], [L, B], [0, B]];
+  const a = clamp(r.lL, 0.3, L - 0.3), b = clamp(r.lB, 0.3, B - 0.3);
+  let p = [[0, 0], [L - a, 0], [L - a, b], [L, b], [L, B], [0, B]]; // Ausschnitt rechts oben
+  const mx = r.ecke === "lo" || r.ecke === "lu", my = r.ecke === "ru" || r.ecke === "lu";
+  if (mx) p = p.map(([x, y]) => [L - x, y]);
+  if (my) p = p.map(([x, y]) => [x, B - y]);
+  if (mx !== my) p.reverse();
+  let k = 0;
+  p.forEach((q, i) => { if (q[1] < p[k][1] - 1e-9 || (Math.abs(q[1] - p[k][1]) < 1e-9 && q[0] < p[k][0])) k = i; });
+  return p.slice(k).concat(p.slice(0, k));
+}
+function waende(r) {
+  const p = polygon(r);
+  return p.map((a, i) => {
+    const b = p[(i + 1) % p.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    const dir = [dx / len, dy / len];
+    return { i, a, b, len, dir, n: [-dir[1], dir[0]] };
+  });
+}
+function innen(poly, x, y) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/* Deckenhöhe an einem Punkt (mit Dachschräge) */
+function deckeBei(r, W, x, y) {
+  const H = r.hoehe, s = r.schraege;
+  if (!s || !W[s.wand]) return H;
+  const w = W[s.wand];
+  const dist = (x - w.a[0]) * w.n[0] + (y - w.a[1]) * w.n[1];
+  const kn = clamp(s.kniestock, 0.3, H), t = Math.max(0.2, s.tiefe);
+  return dist >= t ? H : kn + (H - kn) * Math.max(0, dist) / t;
+}
+/* Achsen eines Objekts */
+function achsen(o) {
+  const t = o.rot * Math.PI / 180;
+  const u = [Math.cos(t), Math.sin(t)];
+  const b = [Math.sin(t), -Math.cos(t)];      // Rückseite zeigt hierhin (zur Wand)
+  return { u, b, f: [-b[0], -b[1]] };
+}
+function ecken(o) {
+  const { u, b } = achsen(o), hw = o.w / 2, hd = o.d / 2;
+  return [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([su, sb]) => [o.x + u[0] * hw * su + b[0] * hd * sb, o.y + u[1] * hw * su + b[1] * hd * sb]);
+}
+function rueckMitte(o) { const { b } = achsen(o); return [o.x + b[0] * o.d / 2, o.y + b[1] * o.d / 2]; }
+
+/* Einrasten an Wand oder Vorwand-Front */
+function einrastLinien(plan, ohneId) {
+  const W = waende(plan.raum);
+  const linien = W.map(w => ({ a: w.a, dir: w.dir, n: w.n, len: w.len, wand: w.i }));
+  plan.objekte.forEach(v => {
+    if (v.typ !== "vorwand" || v.id === ohneId) return;
+    const { u, f } = achsen(v);
+    const a = [v.x + f[0] * v.d / 2 - u[0] * v.w / 2, v.y + f[1] * v.d / 2 - u[1] * v.w / 2];
+    linien.push({ a, dir: u, n: f, len: v.w, vorwand: v.id });
+  });
+  return linien;
+}
+function einrasten(plan, o, weit) {
+  const linien = einrastLinien(plan, o.id).filter(l => !(o.typ === "vorwand" && l.vorwand));
+  let best = null;
+  for (const l of linien) {
+    const dx = o.x - l.a[0], dy = o.y - l.a[1];
+    const along = dx * l.dir[0] + dy * l.dir[1];
+    const dist = dx * l.n[0] + dy * l.n[1];
+    if (along < -0.1 || along > l.len + 0.1 || dist < -0.15) continue;
+    const score = Math.abs(dist - o.d / 2);
+    if (score < (weit ? 9 : 0.30) && (!best || score < best.score)) best = { l, along, score };
+  }
+  if (!best) return false;
+  const { l } = best;
+  const b = [-l.n[0], -l.n[1]];
+  o.rot = ((Math.round(Math.atan2(b[0], -b[1]) * 180 / Math.PI / 90) * 90) % 360 + 360) % 360;
+  const along = l.len >= o.w ? clamp(best.along, o.w / 2, l.len - o.w / 2) : l.len / 2;
+  o.x = l.a[0] + l.dir[0] * along + l.n[0] * o.d / 2;
+  o.y = l.a[1] + l.dir[1] * along + l.n[1] * o.d / 2;
+  return true;
+}
+function frei(plan, o) {
+  const poly = polygon(plan.raum);
+  const cx = plan.raum.laenge / 2, cy = plan.raum.breite / 2;
+  const drin = ecken(o).every(([x, y]) => innen(poly, x + Math.sign(cx - x) * 0.006, y + Math.sign(cy - y) * 0.006));
+  return drin && !plan.objekte.some(p => p !== o && p.typ !== "vorwand" && o.typ !== "vorwand" && ueberlappen(o, p))
+    && !(o.typ === "vorwand" && plan.objekte.some(p => p !== o && p.typ !== "vorwand" && ueberlappen(o, p) && vorwandHinter(plan, p) !== o));
+}
+function platziere(plan, o) {
+  const linien = einrastLinien(plan, o.id).filter(l => l.wand != null || o.typ !== "vorwand");
+  for (const l of linien) {
+    if (l.len < o.w) continue;
+    const b = [-l.n[0], -l.n[1]];
+    const rot = ((Math.round(Math.atan2(b[0], -b[1]) * 180 / Math.PI / 90) * 90) % 360 + 360) % 360;
+    for (let a = o.w / 2; a <= l.len - o.w / 2 + 1e-6; a += 0.05) {
+      o.rot = rot;
+      o.x = l.a[0] + l.dir[0] * a + l.n[0] * o.d / 2; o.y = l.a[1] + l.dir[1] * a + l.n[1] * o.d / 2;
+      if (frei(plan, o)) return true;
+    }
+  }
+  einrasten(plan, o, true);
+  return false;
+}
+function neuEinrasten(plan) {
+  const vw = plan.objekte.filter(o => o.typ === "vorwand"), rest = plan.objekte.filter(o => o.typ !== "vorwand");
+  const davor = new Map(rest.map(o => [o, vorwandHinter(plan, o)]));
+  vw.forEach(v => { const x = v.x, y = v.y; einrasten(plan, v, true); if (!frei(plan, v)) platziere(plan, v); const dx = v.x - x, dy = v.y - y; rest.forEach(o => { if (davor.get(o) === v) { o.x += dx; o.y += dy; o.rot = v.rot; } }); });
+  rest.forEach(o => { einrasten(plan, o, true); if (!frei(plan, o)) platziere(plan, o); });
+}
+/* Abstand von der Objektachse zu den Wänden links und rechts (Achsmaß) */
+function strahl(poly, p, d) {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0], ey = b[1] - a[1];
+    const den = d[0] * ey - d[1] * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den;
+    const s = ((a[0] - p[0]) * d[1] - (a[1] - p[1]) * d[0]) / den;
+    if (t > 1e-6 && s >= -1e-6 && s <= 1 + 1e-6) best = Math.min(best, t);
+  }
+  return best;
+}
+function achsmasse(plan, o) {
+  const poly = polygon(plan.raum), { u, b } = achsen(o);
+  const p = [o.x + b[0] * (o.d / 2 - 0.02), o.y + b[1] * (o.d / 2 - 0.02)];
+  return { links: strahl(poly, p, [-u[0], -u[1]]), rechts: strahl(poly, p, u), p, u };
+}
+function ueberlappen(a, b) {
+  // Achsparallele Objekte (0/90/180/270°) – Bounding-Box-Test reicht
+  const bb = o => { const e = ecken(o); const xs = e.map(q => q[0]), ys = e.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const A = bb(a), B = bb(b);
+  return A[0] < B[2] - 0.01 && B[0] < A[2] - 0.01 && A[1] < B[3] - 0.01 && B[1] < A[3] - 0.01;
+}
+function hinweise(plan) {
+  const out = [], poly = polygon(plan.raum), ob = plan.objekte;
+  for (let i = 0; i < ob.length; i++) {
+    const o = ob[i];
+    if (ecken(o).some(([x, y]) => !innen(poly, x + (x < plan.raum.laenge / 2 ? 0.005 : -0.005), y + (y < plan.raum.breite / 2 ? 0.005 : -0.005)))) out.push(`${TYPEN[o.typ].name} ragt aus dem Raum.`);
+    for (let j = i + 1; j < ob.length; j++) {
+      const p = ob[j];
+      if (o.typ === "vorwand" || p.typ === "vorwand") continue;
+      if (ueberlappen(o, p)) out.push(`${TYPEN[o.typ].name} und ${TYPEN[p.typ].name} überschneiden sich.`);
+    }
+    if (o.typ === "dusche") { const h = deckeBei(plan.raum, waende(plan.raum), o.x, o.y); if (h < 2.0) out.push(`Dusche unter der Dachschräge: in der Duschmitte nur ${fmtCm(h)} Raumhöhe.`); }
+    if (o.typ === "wc" && !vorwandHinter(plan, o)) out.push("Wand-WC ohne Vorwand: Spülkasten und Abwasser brauchen eine Vorwand oder Wandaussparung.");
+  }
+  return out;
+}
+function vorwandHinter(plan, o) {
+  const rm = rueckMitte(o);
+  return plan.objekte.find(v => {
+    if (v.typ !== "vorwand") return false;
+    const { u, f } = achsen(v);
+    const front = [v.x + f[0] * v.d / 2, v.y + f[1] * v.d / 2];
+    const along = (rm[0] - front[0]) * u[0] + (rm[1] - front[1]) * u[1];
+    const dist = (rm[0] - front[0]) * f[0] + (rm[1] - front[1]) * f[1];
+    return Math.abs(dist) < 0.03 && Math.abs(along) <= v.w / 2;
+  });
+}
+
+/* ====================================================================== */
+/* Leitungsführung                                                          */
+/* ====================================================================== */
+/* Umfang des Raums als Parameter s. Leitungen laufen 8 cm vor der Wand (in der Vorwand / im Schlitz). */
+function umfang(plan) {
+  const W = waende(plan.raum);
+  let s = 0; const segs = W.map(w => { const g = { ...w, s0: s }; s += w.len; return g; });
+  return { segs, P: s };
+}
+function sAufUmfang(U, x, y) {
+  let best = null;
+  for (const g of U.segs) {
+    const t = clamp((x - g.a[0]) * g.dir[0] + (y - g.a[1]) * g.dir[1], 0, g.len);
+    const px = g.a[0] + g.dir[0] * t, py = g.a[1] + g.dir[1] * t;
+    const d = Math.hypot(x - px, y - py);
+    if (!best || d < best.d) best = { d, s: g.s0 + t, px, py };
+  }
+  return best;
+}
+function punktAufUmfang(U, s, abst) {
+  s = ((s % U.P) + U.P) % U.P;
+  for (const g of U.segs) if (s <= g.s0 + g.len + 1e-9) {
+    const t = s - g.s0;
+    return [g.a[0] + g.dir[0] * t + g.n[0] * abst, g.a[1] + g.dir[1] * t + g.n[1] * abst];
+  }
+  return [0, 0];
+}
+function leitungen(plan) {
+  const U = umfang(plan), W = waende(plan.raum);
+  const sw = W[clamp(plan.strang.wand, 0, W.length - 1)];
+  const sPos = clamp(plan.strang.pos, 0, sw.len);
+  const sStrang = U.segs[sw.i].s0 + sPos;
+  const ABST = 0.08;
+  const laeufe = { kw: [], ww: [], aw50: [], aw100: [] };   // Intervalle auf dem Umfang
+  const stiche = [];                                         // senkrechte/waagerechte Einzelstücke {m, pts:[[x,h,y],...]}
+  const anschl = [];
+  const H_KW = 0.30, H_WW = 0.36, H_AW = 0.06, GEF = 0.02;
+
+  const kurz = (a, b) => { // kürzester Weg auf dem Umfang von a nach b: [start, länge, richtung]
+    let d = ((b - a) % U.P + U.P) % U.P;
+    return d <= U.P / 2 ? { von: a, len: d, dir: 1 } : { von: a, len: U.P - d, dir: -1 };
+  };
+  for (const o of plan.objekte) {
+    if (!NASS[o.typ]) continue;
+    const rm = rueckMitte(o);
+    const hit = sAufUmfang(U, rm[0], rm[1]);
+    const weg = kurz(hit.s, sStrang);
+    const wandP = punktAufUmfang(U, hit.s, ABST);
+    const medien = o.typ === "wc" ? ["kw", "aw100"] : o.typ === "waschmaschine" ? ["kw", "aw50"] : ["kw", "ww", "aw50"];
+    const armH = { wc: 0.80, waschtisch: 0.55, dusche: 1.05, wanne: 0.70, waschmaschine: 0.90 }[o.typ];
+    const awH = { wc: 0.23, waschtisch: 0.50, waschmaschine: 0.50 }[o.typ];
+    medien.forEach(m => laeufe[m].push(weg));
+    // Steigleitungen am Objekt
+    const fall = H_AW + GEF * weg.len;
+    stiche.push({ m: "kw", pts: [[wandP[0], H_KW, wandP[1]], [wandP[0], armH, wandP[1]]] });
+    if (medien.includes("ww")) { const q = punktAufUmfang(U, hit.s + 0.06 * (weg.dir || 1), ABST); stiche.push({ m: "ww", pts: [[q[0], H_WW, q[1]], [q[0], armH, q[1]]] }); }
+    const awm = medien.includes("aw100") ? "aw100" : "aw50";
+    if (awH != null) stiche.push({ m: awm, pts: [[wandP[0], fall, wandP[1]], [wandP[0], awH, wandP[1]]] });
+    else {
+      // Bodenablauf (Dusche/Wanne): unter dem Estrich zur Wand
+      const ab = o.typ === "dusche" ? [o.x, o.y] : (() => { const { u } = achsen(o); return [o.x - u[0] * (o.w / 2 - 0.25), o.y - u[1] * (o.w / 2 - 0.25)]; })();
+      const h0 = fall + GEF * Math.hypot(ab[0] - wandP[0], ab[1] - wandP[1]);
+      stiche.push({ m: awm, pts: [[ab[0], h0 - 0.12, ab[1]], [wandP[0], fall - 0.12, wandP[1]], [wandP[0], fall, wandP[1]]], unterBoden: true });
+    }
+    anschl.push({ o, weg, fall });
+  }
+  // Vereinigung der Intervalle je Medium (auf dem Umfang, mit Überlauf)
+  const segmente = {};
+  for (const m in laeufe) {
+    const marks = new Array(Math.ceil(U.P / 0.02) + 1).fill(0);
+    laeufe[m].forEach(w => {
+      const n = Math.round(w.len / 0.02);
+      for (let k = 0; k < n; k++) { const s = w.von + w.dir * (k + 0.5) * 0.02; marks[Math.floor((((s % U.P) + U.P) % U.P) / 0.02)] = 1; }
+    });
+    segmente[m] = marks;
+  }
+  const hoehe = { kw: () => H_KW, ww: () => H_WW, aw50: s => H_AW + GEF * Math.min(kurz(s, sStrang).len, U.P), aw100: s => H_AW + 0.03 + GEF * kurz(s, sStrang).len };
+  // Linienzüge erzeugen
+  const zuege = [];
+  for (const m in segmente) {
+    const mk = segmente[m], n = mk.length - 1;
+    let k = 0;
+    while (k < n) {
+      if (!mk[k]) { k++; continue; }
+      let e = k; while (e < n && mk[e]) e++;
+      const pts = [];
+      const off = m === "ww" ? ABST + 0.03 : m.startsWith("aw") ? ABST + 0.02 : ABST;
+      for (let s = k * 0.02; s <= e * 0.02 + 1e-9; s += 0.02) { const p = punktAufUmfang(U, s, off); pts.push([p[0], hoehe[m](s), p[1]]); }
+      zuege.push({ m, pts });
+      k = e;
+    }
+  }
+  // Längen
+  const laenge = { kw: 0, ww: 0, aw50: 0, aw100: 0 };
+  const plus = (m, pts) => { for (let i = 1; i < pts.length; i++) laenge[m] += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]); };
+  zuege.forEach(z => plus(z.m, z.pts)); stiche.forEach(z => plus(z.m, z.pts));
+  const strangP = punktAufUmfang(U, sStrang, 0.15);
+  const maxFall = anschl.reduce((m, a) => Math.max(m, a.fall), 0);
+  return { zuege, stiche, laenge, strangP, maxFall, anzahl: anschl.length };
+}
+
+/* ====================================================================== */
+/* WebGL-Renderer                                                           */
+/* ====================================================================== */
+const VS = `#version 300 es
+in vec3 aPos; in vec3 aNor; in vec2 aUv;
+uniform mat4 uVP;
+out vec3 vPos; out vec3 vNor; out vec2 vUv;
+void main(){ vPos=aPos; vNor=aNor; vUv=aUv; gl_Position=uVP*vec4(aPos,1.0); }`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vPos; in vec3 vNor; in vec2 vUv;
+uniform vec3 uColor; uniform vec3 uGrout; uniform vec2 uTile; uniform int uMode; uniform float uAlpha; uniform float uSpec; uniform vec3 uCam;
+out vec4 o;
+float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  vec3 c=uColor; float a=uAlpha;
+  if(uMode==1){ // Fliese
+    vec2 t=vUv/uTile; vec2 f=fract(t); vec2 g=min(f,1.0-f)*uTile;
+    float fu=1.0-smoothstep(0.0012,0.0032,min(g.x,g.y));
+    c=mix(c*(0.97+0.05*h21(floor(t))),uGrout,fu);
+  } else if(uMode==2){ // Holzdielen
+    vec2 t=vUv/vec2(1.20,0.20); t.x+=h21(vec2(floor(t.y),3.0))*0.9;
+    vec2 f=fract(t); vec2 cell=floor(t);
+    float v=0.85+0.22*h21(cell); float grain=0.04*sin(vUv.x*55.0+h21(cell)*20.0+sin(vUv.y*90.0)*1.5);
+    c=c*(v+grain);
+    float fu=1.0-smoothstep(0.002,0.004,min(min(f.y,1.0-f.y)*0.20,min(f.x,1.0-f.x)*1.20));
+    c=mix(c,c*0.55,fu);
+  } else if(uMode==4){ // Kontaktschatten
+    float d=length(vUv-0.5)*2.0; a=uAlpha*(1.0-smoothstep(0.35,1.0,d)); c=vec3(0.0);
+    o=vec4(c,a); return;
+  }
+  vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n;
+  vec3 L=normalize(vec3(0.35,1.0,0.55));
+  float hemi=0.5+0.5*n.y;
+  vec3 amb=mix(vec3(0.56,0.55,0.53),vec3(0.86,0.88,0.91),hemi);
+  float dif=max(dot(n,L),0.0)*0.42;
+  vec3 V=normalize(uCam-vPos); vec3 H=normalize(L+V);
+  float sp=pow(max(dot(n,H),0.0),uSpec>0.6?60.0:20.0)*uSpec*0.55;
+  float ao=0.82+0.18*smoothstep(0.0,0.35,vPos.y);
+  vec3 col=c*(amb+dif)*ao+vec3(sp);
+  if(uMode==3){ float fr=pow(1.0-max(dot(n,V),0.0),2.0); col=mix(col,vec3(1.0),fr*0.5); a=uAlpha+fr*0.25; }
+  o=vec4(pow(col,vec3(0.95)),a);
+}`;
+
+class Mesh {
+  constructor(mat) { this.mat = mat; this.p = []; this.n = []; this.t = []; }
+  tri(a, b, c, n, ta, tb, tc) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (!n) { const l = Math.hypot(cx, cy, cz) || 1; n = [cx / l, cy / l, cz / l]; }
+    else if (cx * n[0] + cy * n[1] + cz * n[2] < 0) { [b, c] = [c, b]; [tb, tc] = [tc, tb]; }
+    this.p.push(...a, ...b, ...c); this.n.push(...n, ...n, ...n);
+    this.t.push(...(ta || [0, 0]), ...(tb || [0, 0]), ...(tc || [0, 0]));
+  }
+  quad(a, b, c, d, n, ta, tb, tc, td) { this.tri(a, b, c, n, ta, tb, tc); this.tri(a, c, d, n, ta, tc, td); }
+}
+/* Box in Objekt-Koordinaten (lx,ly,lz) mit Transformation T */
+function box(m, T, x0, y0, z0, x1, y1, z1, uvScale) {
+  const P = (x, y, z) => T(x, y, z);
+  const N = (x, y, z) => T.dir(x, y, z);
+  const uv = uvScale ? (a, b) => [a, b] : () => [0, 0];
+  const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map(q => P(...q));
+  m.quad(v[0], v[1], v[2], v[3], N(0, 0, -1), uv(x0, y0), uv(x1, y0), uv(x1, y1), uv(x0, y1));
+  m.quad(v[5], v[4], v[7], v[6], N(0, 0, 1), uv(x1, y0), uv(x0, y0), uv(x0, y1), uv(x1, y1));
+  m.quad(v[4], v[0], v[3], v[7], N(-1, 0, 0), uv(z1, y0), uv(z0, y0), uv(z0, y1), uv(z1, y1));
+  m.quad(v[1], v[5], v[6], v[2], N(1, 0, 0), uv(z0, y0), uv(z1, y0), uv(z1, y1), uv(z0, y1));
+  m.quad(v[3], v[2], v[6], v[7], N(0, 1, 0), uv(x0, z0), uv(x1, z0), uv(x1, z1), uv(x0, z1));
+  m.quad(v[4], v[5], v[1], v[0], N(0, -1, 0), uv(x0, z1), uv(x1, z1), uv(x1, z0), uv(x0, z0));
+}
+/* Superellipsoid (abgerundete Keramik) */
+function blob(m, T, cx, cy, cz, rx, ry, rz, e1, e2, nur) {
+  const S = 22, R = 14;
+  const sg = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  const pt = (i, j) => {
+    const th = -Math.PI / 2 + Math.PI * j / R, ph = -Math.PI + 2 * Math.PI * i / S;
+    const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), sp = Math.sin(ph);
+    const x = rx * sg(ct, e1) * sg(cp, e2), y = ry * sg(st, e1), z = rz * sg(ct, e1) * sg(sp, e2);
+    const nx = sg(ct, 2 - e1) * sg(cp, 2 - e2) / rx, ny = sg(st, 2 - e1) / ry, nz = sg(ct, 2 - e1) * sg(sp, 2 - e2) / rz;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    return { p: T(cx + x, cy + y, cz + z), n: T.dir(nx / l, ny / l, nz / l) };
+  };
+  for (let j = (nur === "oben" ? R / 2 : 0); j < R; j++) for (let i = 0; i < S; i++) {
+    const a = pt(i, j), b = pt(i + 1, j), c = pt(i + 1, j + 1), d = pt(i, j + 1);
+    const n = [(a.n[0] + c.n[0]) / 2, (a.n[1] + c.n[1]) / 2, (a.n[2] + c.n[2]) / 2];
+    m.quad(a.p, b.p, c.p, d.p, n);
+  }
+}
+function rohr(m, a, b, r) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d);
+  if (L < 1e-4) return;
+  const z = d.map(v => v / L);
+  const hlp = Math.abs(z[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let x = [hlp[1] * z[2] - hlp[2] * z[1], hlp[2] * z[0] - hlp[0] * z[2], hlp[0] * z[1] - hlp[1] * z[0]];
+  const lx = Math.hypot(...x); x = x.map(v => v / lx);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  const S = 10;
+  for (let i = 0; i < S; i++) {
+    const t0 = 2 * Math.PI * i / S, t1 = 2 * Math.PI * (i + 1) / S;
+    const n0 = [0, 1, 2].map(k => x[k] * Math.cos(t0) + y[k] * Math.sin(t0));
+    const n1 = [0, 1, 2].map(k => x[k] * Math.cos(t1) + y[k] * Math.sin(t1));
+    const p = (base, n) => [base[0] + n[0] * r, base[1] + n[1] * r, base[2] + n[2] * r];
+    const nm = [0, 1, 2].map(k => (n0[k] + n1[k]) / 2);
+    m.quad(p(a, n0), p(a, n1), p(b, n1), p(b, n0), nm);
+  }
+}
+
+/* Transformation für Objekte: lokale x = Breite (u), z = nach vorn (f), Ursprung = Rückseite Mitte am Boden */
+function objektT(o) {
+  const { u, b, f } = achsen(o);
+  const ox = o.x + b[0] * o.d / 2, oz = o.y + b[1] * o.d / 2;
+  const T = (x, y, z) => [ox + u[0] * x + f[0] * z, y, oz + u[1] * x + f[1] * z];
+  T.dir = (x, y, z) => [u[0] * x + f[0] * z, y, u[1] * x + f[1] * z];
+  return T;
+}
+
+function baueSzene(plan, ansicht) {
+  const r = plan.raum, W = waende(r), poly = polygon(r), g = plan.gestaltung;
+  const inst = ansicht === "installateur";
+  const meshes = [];
+  const M = (props) => { const m = new Mesh(props); meshes.push(m); return m; };
+  const wf = WANDFLIESEN[g.wand] || WANDFLIESEN.weiss, bo = BOEDEN[g.boden] || BOEDEN.eiche;
+  const arm = ARMATUREN[g.armatur] || ARMATUREN.chrom, mb = MOEBEL[g.moebel] || MOEBEL.eiche;
+  const wandAlpha = inst ? 0.28 : 1;
+  const fliesH = g.fliesenhoehe === "120" ? 1.20 : 99;
+
+  const wandM = M({ color: hex(wf.farbe), mode: 1, tile: [wf.w, wf.h], grout: hex(wf.fuge), alpha: wandAlpha, cull: true, spec: 0.15 });
+  const putzM = M({ color: hex("#f2f1ee"), mode: 0, alpha: wandAlpha, cull: true, spec: 0 });
+  const bodenA = inst ? 0.45 : 1;
+  const bodenM = bo.art === "holz" ? M({ color: hex(bo.farbe), mode: 2, alpha: bodenA, spec: 0.1 }) : M({ color: hex(bo.farbe), mode: 1, tile: [bo.w, bo.h], grout: hex(bo.fuge), alpha: bodenA, spec: 0.12 });
+  const deckeM = M({ color: [1.32, 1.32, 1.31], mode: 0, alpha: 1, cull: true, spec: 0 });
+  const keramik = M({ color: hex("#fbfbfb"), mode: 0, alpha: 1, spec: 0.55, cull: true });
+  const chrom = M({ color: hex(arm.farbe), mode: 0, alpha: 1, spec: arm.glanz, cull: true });
+  const holz = M({ color: hex(mb.farbe), mode: 0, alpha: 1, spec: 0.12, cull: true });
+  const glas = M({ color: hex("#cfe3ee"), mode: 3, alpha: 0.16, spec: 0.8, transparent: true });
+  const weiss = M({ color: hex("#f6f6f4"), mode: 0, alpha: 1, spec: 0.2, cull: true });
+  const dunkel = M({ color: hex("#3b3d40"), mode: 0, alpha: 1, spec: 0.3, cull: true });
+  const schatten = M({ color: [0, 0, 0], mode: 4, alpha: 0.32, transparent: true });
+  const fensterGlas = M({ color: hex("#bcd8ec"), mode: 3, alpha: 0.35, spec: 0.8, transparent: true });
+
+  /* Boden und Decke als Raster über dem Grundriss */
+  const xs = [...new Set(poly.map(p => p[0]))], ys = [...new Set(poly.map(p => p[1]))];
+  const fein = (arr, step) => { const mn = Math.min(...arr), mx = Math.max(...arr), out = new Set(arr); for (let v = mn; v < mx; v += step) out.add(r2(v)); return [...out].sort((a, b) => a - b); };
+  const gx = fein(xs, 0.1), gy = fein(ys, 0.1);
+  for (let i = 0; i < gx.length - 1; i++) for (let j = 0; j < gy.length - 1; j++) {
+    const x0 = gx[i], x1 = gx[i + 1], y0 = gy[j], y1 = gy[j + 1];
+    if (!innen(poly, (x0 + x1) / 2, (y0 + y1) / 2)) continue;
+    bodenM.quad([x0, 0, y0], [x1, 0, y0], [x1, 0, y1], [x0, 0, y1], [0, 1, 0], [x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+    const d = (x, y) => deckeBei(r, W, x, y);
+    const a = [x0, d(x0, y0), y0], b = [x1, d(x1, y0), y0], c = [x1, d(x1, y1), y1], e = [x0, d(x0, y1), y1];
+    deckeM.tri(a, b, c, [0, -1, 0]); deckeM.tri(a, c, e, [0, -1, 0]);
+  }
+
+  /* Wände: Innenseite in Spalten zerlegt (Tür, Fenster, Dachschräge) */
+  W.forEach(w => {
+    const brk = new Set([0, w.len]);
+    const loecher = [];
+    if (r.tuer && r.tuer.wand === w.i) { const p0 = clamp(r.tuer.pos, 0, w.len - 0.4), p1 = Math.min(w.len, p0 + r.tuer.breite); loecher.push({ u0: p0, u1: p1, v0: 0, v1: 2.01, art: "tuer" }); }
+    if (r.fenster && r.fenster.wand === w.i) { const p0 = clamp(r.fenster.pos, 0, w.len - 0.3), p1 = Math.min(w.len, p0 + r.fenster.breite); loecher.push({ u0: p0, u1: p1, v0: r.fenster.bruestung, v1: r.fenster.bruestung + r.fenster.hoehe, art: "fenster" }); }
+    const topW = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
+    loecher.forEach(l => { brk.add(l.u0); brk.add(l.u1); l.v1 = Math.min(l.v1, Math.min(topW(l.u0), topW(l.u1)) - 0.05); if (l.v1 <= l.v0 + 0.1) l.weg = true; });
+    for (let i = loecher.length - 1; i >= 0; i--) if (loecher[i].weg) loecher.splice(i, 1);
+    // Knickpunkt der Schräge auf dieser Wand
+    if (r.schraege && W[r.schraege.wand] && r.schraege.wand !== w.i) {
+      const sw = W[r.schraege.wand];
+      const d0 = (w.a[0] - sw.a[0]) * sw.n[0] + (w.a[1] - sw.a[1]) * sw.n[1];
+      const dd = w.dir[0] * sw.n[0] + w.dir[1] * sw.n[1];
+      if (Math.abs(dd) > 1e-6) { const u = (r.schraege.tiefe - d0) / dd; if (u > 0 && u < w.len) brk.add(u); }
+    }
+    for (let v = 0.1; v < w.len; v += 0.5) brk.add(r2(v));
+    const us = [...brk].sort((a, b) => a - b);
+    const P = (u, h) => [w.a[0] + w.dir[0] * u, h, w.a[1] + w.dir[1] * u];
+    const top = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
+    const n3 = [w.n[0], 0, w.n[1]];
+    for (let k = 0; k < us.length - 1; k++) {
+      const u0 = us[k], u1 = us[k + 1]; if (u1 - u0 < 1e-4) continue;
+      const um = (u0 + u1) / 2;
+      const loch = loecher.find(l => um > l.u0 && um < l.u1);
+      const bands = loch ? [[0, loch.v0], [loch.v1, 99]] : [[0, 99]];
+      for (const [v0, v1] of bands) {
+        if (v1 <= v0) continue;
+        // geteilt in Fliesen- und Putzbereich
+        const teile = [[v0, Math.min(v1, fliesH), wandM], [Math.max(v0, fliesH), v1, putzM]];
+        for (const [a0, a1, mat] of teile) {
+          const t0 = Math.min(a1, top(u0)), t1 = Math.min(a1, top(u1));
+          if (t0 <= a0 + 1e-4 && t1 <= a0 + 1e-4) continue;
+          mat.quad(P(u0, a0), P(u1, a0), P(u1, Math.max(a0, t1)), P(u0, Math.max(a0, t0)), n3, [u0, a0], [u1, a0], [u1, Math.max(a0, t1)], [u0, Math.max(a0, t0)]);
+        }
+      }
+      // Leibungen
+      if (loch && !inst) {
+        const t = 0.18, out = [-w.n[0] * t, 0, -w.n[1] * t];
+        const add = (p, q) => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
+        if (loch.art === "fenster") {
+          const a = P(u0, loch.v0), b = P(u1, loch.v0);
+          weiss.quad(a, b, add(b, out), add(a, out), [0, 1, 0]);
+          const c = P(u0, loch.v1), d = P(u1, loch.v1);
+          putzM.quad(c, add(c, out), add(d, out), d, [0, -1, 0]);
+          // Fensterbank
+          const fb = [-w.n[0] * -0.04, 0, -w.n[1] * -0.04];
+          weiss.quad(add(P(u0 - 0.03, loch.v0 + 0.02), fb), add(P(u1 + 0.03, loch.v0 + 0.02), fb), add(P(u1 + 0.03, loch.v0 + 0.02), out), add(P(u0 - 0.03, loch.v0 + 0.02), out), [0, 1, 0]);
+        }
+      }
+    }
+    // Tür und Fenster selbst
+    loecher.forEach(l => {
+      const t = 0.18, inward = (p, d) => [p[0] - w.n[0] * d, p[1], p[2] - w.n[1] * d];
+      // Seitliche Leibungen
+      [l.u0, l.u1].forEach((u, si) => {
+        const a = P(u, l.v0), b = P(u, Math.min(l.v1, top(u)));
+        const nn = si === 0 ? [w.dir[0], 0, w.dir[1]] : [-w.dir[0], 0, -w.dir[1]];
+        (l.art === "fenster" ? putzM : weiss).quad(a, inward(a, t), inward(b, t), b, nn);
+      });
+      if (l.art === "tuer") {
+        // geschlossenes Türblatt
+        const T = (u, h, d) => inward(P(u, h), d);
+        weiss.quad(T(l.u0 + 0.02, 0.01, 0.06), T(l.u1 - 0.02, 0.01, 0.06), T(l.u1 - 0.02, 1.99, 0.06), T(l.u0 + 0.02, 1.99, 0.06), [w.n[0], 0, w.n[1]]);
+        const gx0 = l.u1 - 0.12;
+        rohr(chrom, T(gx0, 1.05, 0.02), T(gx0 - 0.13, 1.05, 0.02), 0.009);
+        weiss.quad(P(l.u0, 2.01), P(l.u1, 2.01), inward(P(l.u1, 2.01), t), inward(P(l.u0, 2.01), t), [0, -1, 0]);
+      } else if (!inst) {
+        const T = (u, h) => inward(P(u, h), 0.12);
+        fensterGlas.quad(T(l.u0, l.v0), T(l.u1, l.v0), T(l.u1, l.v1), T(l.u0, l.v1), [w.n[0], 0, w.n[1]]);
+        const um = (l.u0 + l.u1) / 2;
+        rohr(weiss, T(um, l.v0), T(um, l.v1), 0.022);
+        [l.u0 + 0.02, l.u1 - 0.02].forEach(u => rohr(weiss, T(u, l.v0), T(u, l.v1), 0.022));
+        rohr(weiss, T(l.u0, l.v1 - 0.02), T(l.u1, l.v1 - 0.02), 0.022);
+        rohr(weiss, T(l.u0, l.v0 + 0.02), T(l.u1, l.v0 + 0.02), 0.022);
+      }
+    });
+  });
+
+  /* Objekte */
+  for (const o of plan.objekte) {
+    const T = objektT(o), hw = o.w / 2, d = o.d;
+    // Kontaktschatten
+    if (o.typ !== "vorwand") {
+      const s = schatten;
+      const c = [[-hw - 0.08, -0.04], [hw + 0.08, -0.04], [hw + 0.08, d + 0.10], [-hw - 0.08, d + 0.10]].map(([x, z]) => T(x, 0.003, z));
+      s.quad(c[0], c[1], c[2], c[3], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
+    }
+    if (o.typ === "vorwand") {
+      const h = o.opt.hoch === "raum" ? Math.min(r.hoehe, deckeBei(r, W, o.x, o.y)) - 0.002 : 1.14;
+      const vm = inst ? M({ color: hex("#c9d3e6"), mode: 0, alpha: 0.35, transparent: true, spec: 0 }) : (h > fliesH ? putzM : wandM);
+      if (inst) {
+        box(vm, T, -hw, 0, 0, hw, h, d);
+        // Geberit-GIS-Rahmen andeuten
+        const rahmen = M({ color: hex("#8c96a8"), mode: 0, alpha: 1, spec: 0.3, cull: true });
+        [-hw + 0.03, hw - 0.03].forEach(x => box(rahmen, T, x - 0.02, 0, 0.03, x + 0.02, h, 0.07));
+        box(rahmen, T, -hw, h - 0.04, 0.03, hw, h, 0.07);
+        box(rahmen, T, -hw, 0, 0.03, hw, 0.04, 0.07);
+      } else {
+        const mm = new Mesh(vm.mat); // UVs in Metern für Fliesen
+        const Tuv = T;
+        const add = (a, b, c, dd, n, ta, tb, tc, td) => vm.quad(Tuv(...a), Tuv(...b), Tuv(...c), Tuv(...dd), T.dir(...n), ta, tb, tc, td);
+        add([-hw, 0, d], [hw, 0, d], [hw, h, d], [-hw, h, d], [0, 0, 1], [-hw, 0], [hw, 0], [hw, h], [-hw, h]);
+        add([-hw, 0, 0], [-hw, 0, d], [-hw, h, d], [-hw, h, 0], [-1, 0, 0], [0, 0], [d, 0], [d, h], [0, h]);
+        add([hw, 0, d], [hw, 0, 0], [hw, h, 0], [hw, h, d], [1, 0, 0], [0, 0], [d, 0], [d, h], [0, h]);
+        add([-hw, h, 0], [hw, h, 0], [hw, h, d], [-hw, h, d], [0, 1, 0], [-hw, 0], [hw, 0], [hw, d], [-hw, d]);
+        void mm;
+      }
+    } else if (o.typ === "wc") {
+      if (!inst) { box(keramik, T, -0.15, 0.25, 0, 0.15, 0.40, 0.12); }
+      blob(keramik, T, 0, 0.32, 0.30, 0.175, 0.10, 0.24, 0.45, 0.75);
+      blob(weiss, T, 0, 0.425, 0.30, 0.18, 0.012, 0.245, 0.2, 0.75);
+      if (vorwandHinter(plan, o)) box(inst ? dunkel : weiss, T, -0.12, 0.92, -0.004, 0.12, 1.08, 0.004);
+    } else if (o.typ === "waschtisch") {
+      if (o.opt.unterschrank !== false) box(holz, T, -hw + 0.01, 0.40, 0.0, hw - 0.01, 0.80, d - 0.03);
+      blob(keramik, T, 0, 0.835, d / 2, hw, 0.045, d / 2, 0.25, 0.35);
+      blob(M({ color: hex("#e8edf0"), mode: 0, alpha: 1, spec: 0.5, cull: true }), T, 0, 0.872, d / 2 + 0.03, hw - 0.07, 0.006, d / 2 - 0.10, 0.3, 0.5);
+      rohr(chrom, T(0, 0.88, 0.07), T(0, 1.02, 0.07), 0.018);
+      rohr(chrom, T(0, 1.01, 0.07), T(0, 1.01, 0.19), 0.011);
+      rohr(chrom, T(0.0, 1.04, 0.05), T(0.0, 1.04, 0.10), 0.006);
+      if (o.opt.spiegel !== false) {
+        // einseitig: von hinten (ausgeblendete Wand) unsichtbar
+        const sp = M({ color: hex("#c3d0d8"), mode: 3, alpha: 1, spec: 0.9, cull: true });
+        sp.quad(T(-hw, 1.15, 0.015), T(hw, 1.15, 0.015), T(hw, 1.90, 0.015), T(-hw, 1.90, 0.015), T.dir(0, 0, 1));
+        if (!inst) { const led = M({ color: [1.25, 1.2, 1.05], mode: 0, alpha: 1, spec: 0, cull: true }); led.quad(T(-hw + 0.05, 1.925, 0.02), T(hw - 0.05, 1.925, 0.02), T(hw - 0.05, 1.94, 0.02), T(-hw + 0.05, 1.94, 0.02), T.dir(0, 0, 1)); }
+      }
+    } else if (o.typ === "dusche") {
+      const bg = o.opt.bodengleich !== false, th = bg ? 0.006 : 0.05;
+      box(M({ color: hex("#ecebe7"), mode: 0, alpha: 1, spec: 0.3, cull: true }), T, -hw, 0, 0, hw, th, d);
+      box(dunkel, T, -0.05, th, d / 2 - 0.05, 0.05, th + 0.002, d / 2 + 0.05);
+      // Glaswand (Walk-in) an der vorderen Kante
+      const gl = Math.min(o.w - 0.35, 1.0);
+      const g0 = T(hw - gl, th, d), g1 = T(hw, th, d), g2 = T(hw, 2.0, d), g3 = T(hw - gl, 2.0, d);
+      glas.quad(g0, g1, g2, g3, T.dir(0, 0, 1));
+      rohr(chrom, T(hw - gl, 2.0, d), T(hw, 2.0, d), 0.007);
+      rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
+      // Armatur, Regenbrause
+      box(chrom, T, -0.08, 1.00, 0.0, 0.08, 1.10, 0.03);
+      const kp = T(0, 0, 0.36), kh = Math.min(2.05, deckeBei(r, W, kp[0], kp[2]) - 0.12);
+      rohr(chrom, T(0, kh, 0.0), T(0, kh, 0.32), 0.009);
+      blob(chrom, T, 0, kh - 0.01, 0.36, 0.13, 0.008, 0.13, 0.3, 0.3);
+      if (!bg) box(keramik, T, -hw, 0, d - 0.01, hw, 0.05, d);
+    } else if (o.typ === "wanne") {
+      box(keramik, T, -hw, 0, 0, hw, 0.56, d);
+      blob(M({ color: hex("#e3ebf0"), mode: 0, alpha: 1, spec: 0.45, cull: true }), T, 0, 0.562, d / 2, hw - 0.09, 0.004, d / 2 - 0.08, 0.35, 0.35);
+      rohr(chrom, T(0, 0.72, 0.0), T(0, 0.72, 0.16), 0.014);
+      box(chrom, T, -0.07, 0.78, 0.0, 0.07, 0.84, 0.025);
+    } else if (o.typ === "heizkoerper") {
+      [-hw + 0.03, hw - 0.03].forEach(x => rohr(weiss, T(x, 0.20, 0.05), T(x, 1.40, 0.05), 0.016));
+      for (let y = 0.24; y < 1.38; y += 0.06) rohr(weiss, T(-hw + 0.03, y, 0.05), T(hw - 0.03, y, 0.05), 0.009);
+    } else if (o.typ === "waschmaschine") {
+      box(weiss, T, -hw + 0.01, 0, 0.0, hw - 0.01, 0.85, d - 0.02);
+      blob(dunkel, T, 0, 0.45, d - 0.02, 0.16, 0.16, 0.012, 1, 1);
+    }
+  }
+
+  /* Leitungen */
+  let netz = null;
+  if (inst) {
+    netz = leitungen(plan);
+    const mats = {};
+    for (const m in MEDIEN) mats[m] = M({ color: hex(MEDIEN[m].farbe), mode: 0, alpha: 1, spec: 0.35, cull: true });
+    const zeichne = z => { for (let i = 1; i < z.pts.length; i++) rohr(mats[z.m], z.pts[i - 1], z.pts[i], MEDIEN[z.m].r); };
+    netz.zuege.forEach(zeichne); netz.stiche.forEach(zeichne);
+    // Strang/Schacht
+    const sp = netz.strangP;
+    const TS = (x, y, z) => [sp[0] + x, y, sp[1] + z]; TS.dir = (x, y, z) => [x, y, z];
+    box(M({ color: hex("#6b7280"), mode: 0, alpha: 0.45, transparent: true, spec: 0 }), TS, -0.12, 0, -0.12, 0.12, r.hoehe, 0.12);
+  }
+  return { meshes, netz };
+}
+
+/* Matrizen */
+function persp(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2); return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; }
+function lookAt(e, c, up) {
+  let z = [e[0] - c[0], e[1] - c[1], e[2] - c[2]]; let l = Math.hypot(...z); z = z.map(v => v / l);
+  let x = [up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]]; l = Math.hypot(...x); x = x.map(v => v / l);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -(x[0] * e[0] + x[1] * e[1] + x[2] * e[2]), -(y[0] * e[0] + y[1] * e[1] + y[2] * e[2]), -(z[0] * e[0] + z[1] * e[1] + z[2] * e[2]), 1];
+}
+function mul(a, b) { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; }
+
+class Renderer {
+  constructor(canvas) {
+    this.c = canvas;
+    const gl = canvas.getContext("webgl2", { antialias: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
+    if (!gl) throw new Error("Dieses Gerät unterstützt kein WebGL 2. Bitte einen aktuellen Browser verwenden.");
+    this.gl = gl;
+    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    this.p = p; this.u = {};
+    ["uVP", "uColor", "uGrout", "uTile", "uMode", "uAlpha", "uSpec", "uCam"].forEach(n => this.u[n] = gl.getUniformLocation(p, n));
+    this.a = { pos: gl.getAttribLocation(p, "aPos"), nor: gl.getAttribLocation(p, "aNor"), uv: gl.getAttribLocation(p, "aUv") };
+    this.objs = [];
+    this.cam = { modus: "orbit", yaw: -0.75, pitch: 0.85, dist: 6, ziel: [1.4, 0.9, 1.1], pos: [1, 1.6, 2], blick: 0, neig: -0.1 };
+  }
+  setze(meshes) {
+    const gl = this.gl;
+    this.objs.forEach(o => { gl.deleteVertexArray(o.vao); o.bufs.forEach(b => gl.deleteBuffer(b)); });
+    this.objs = meshes.filter(m => m.p.length).map(m => {
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const mk = (arr, loc, n) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0); return b; };
+      const bufs = [mk(m.p, this.a.pos, 3), mk(m.n, this.a.nor, 3), mk(m.t, this.a.uv, 2)];
+      gl.bindVertexArray(null);
+      return { vao, bufs, n: m.p.length / 3, mat: m.mat };
+    });
+  }
+  augen() {
+    const c = this.cam;
+    if (c.modus === "orbit") {
+      const e = [c.ziel[0] + c.dist * Math.cos(c.pitch) * Math.sin(c.yaw), c.ziel[1] + c.dist * Math.sin(c.pitch), c.ziel[2] + c.dist * Math.cos(c.pitch) * Math.cos(c.yaw)];
+      return { e, z: c.ziel };
+    }
+    const e = c.pos, z = [e[0] + Math.cos(c.neig) * Math.sin(c.blick), e[1] + Math.sin(c.neig), e[2] - Math.cos(c.neig) * Math.cos(c.blick)];
+    return { e, z };
+  }
+  zeichne() {
+    const gl = this.gl, c = this.c;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.957, 0.969, 0.988, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const { e, z } = this.augen();
+    const fov = this.cam.modus === "orbit" ? 0.75 : 1.15;
+    const VP = mul(persp(fov, w / h, 0.05, 60), lookAt(e, z, [0, 1, 0]));
+    gl.useProgram(this.p);
+    gl.uniformMatrix4fv(this.u.uVP, false, new Float32Array(VP));
+    gl.uniform3fv(this.u.uCam, e);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const draw = o => {
+      const m = o.mat;
+      if (m.cull) gl.enable(gl.CULL_FACE); else gl.disable(gl.CULL_FACE);
+      gl.uniform3fv(this.u.uColor, m.color); gl.uniform3fv(this.u.uGrout, m.grout || [0, 0, 0]);
+      gl.uniform2fv(this.u.uTile, m.tile || [1, 1]); gl.uniform1i(this.u.uMode, m.mode || 0);
+      gl.uniform1f(this.u.uAlpha, m.alpha ?? 1); gl.uniform1f(this.u.uSpec, m.spec || 0);
+      gl.bindVertexArray(o.vao); gl.drawArrays(gl.TRIANGLES, 0, o.n);
+    };
+    const opak = this.objs.filter(o => !o.mat.transparent && (o.mat.alpha ?? 1) >= 1);
+    const durch = this.objs.filter(o => o.mat.transparent || (o.mat.alpha ?? 1) < 1);
+    gl.depthMask(true); opak.forEach(draw);
+    gl.depthMask(false); durch.forEach(draw); gl.depthMask(true);
+    gl.bindVertexArray(null);
+  }
+}
+
+/* ====================================================================== */
+/* Oberfläche                                                               */
+/* ====================================================================== */
+let ctx = null;       // { sb, projekt, produkte, bausteine, einst, eur, box (DOM) }
+let plan = null, ansicht = "kunde", auswahl = null, renderer = null, szene = null;
+let speicherTimer = null, status = "", gespeichertIn = "db";
+let rafPending = false;
+
+function speichere() {
+  status = "Wird gespeichert …"; zeigeStatus();
+  clearTimeout(speicherTimer);
+  speicherTimer = setTimeout(async () => {
+    try {
+      const { error } = await ctx.sb.from("bad_plaene").upsert({ projekt_id: ctx.projekt.id, daten: plan, geaendert_am: new Date().toISOString() });
+      if (error) throw error;
+      gespeichertIn = "db"; status = "Gespeichert";
+    } catch (e) {
+      try { localStorage.setItem("badplan_" + ctx.projekt.id, JSON.stringify(plan)); gespeichertIn = "lokal"; status = "Nur auf diesem Gerät gespeichert"; }
+      catch (_) { status = "Speichern fehlgeschlagen"; }
+    }
+    zeigeStatus();
+  }, 900);
+}
+function zeigeStatus() { const el = document.getElementById("p3Status"); if (el) el.textContent = status; }
+
+async function lade(projekt) {
+  try {
+    const { data, error } = await ctx.sb.from("bad_plaene").select("daten").eq("projekt_id", projekt.id).maybeSingle();
+    if (!error && data && data.daten) return normalisiere(data.daten);
+  } catch (_) { /* Tabelle fehlt o. ä. */ }
+  try { const l = localStorage.getItem("badplan_" + projekt.id); if (l) return normalisiere(JSON.parse(l)); } catch (_) { }
+  return standardPlan();
+}
+function normalisiere(p) {
+  const s = standardPlan();
+  p.raum = { ...s.raum, ...(p.raum || {}) };
+  p.gestaltung = { ...s.gestaltung, ...(p.gestaltung || {}) };
+  p.strang = p.strang || s.strang; p.objekte = p.objekte || []; p.stufe = p.stufe || "komfort";
+  p.objekte.forEach(o => { o.opt = o.opt || {}; });
+  return p;
+}
+
+function neuZeichnen3D() {
+  if (!renderer) return;
+  szene = baueSzene(plan, ansicht);
+  renderer.setze(szene.meshes);
+  frame();
+}
+function frame() {
+  if (rafPending) return; rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; try { renderer && renderer.zeichne(); } catch (e) { console.error(e); } });
+}
+function kameraStart(modus) {
+  const c = renderer.cam, r = plan.raum, poly = polygon(r);
+  const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  c.ziel = [cx, 0.9, cy];
+  if (modus === "oben") { c.modus = "orbit"; c.yaw = 0; c.pitch = 1.50; c.dist = span * 1.9 + 1.5; }
+  else if (modus === "ecke") { c.modus = "orbit"; c.yaw = -0.7; c.pitch = 0.80; c.dist = span * 1.35 + 1.4; }
+  else if (modus === "auge") {
+    c.modus = "auge";
+    const W = waende(r), t = r.tuer && W[r.tuer.wand];
+    let p = [cx, cy];
+    if (t) { const u = clamp(r.tuer.pos, 0, t.len) + r.tuer.breite / 2; p = [t.a[0] + t.dir[0] * u + t.n[0] * 0.35, t.a[1] + t.dir[1] * u + t.n[1] * 0.35]; }
+    c.pos = [p[0], 1.62, p[1]];
+    c.blick = Math.atan2(cx - p[0], -(cy - p[1])); c.neig = -0.18;
+  }
+  const cv = renderer.c, asp = cv.clientWidth / Math.max(1, cv.clientHeight);
+  if (c.modus === "orbit") c.dist *= Math.max(1, 1.2 / asp);
+  ansichtKamera = modus;
+  frame();
+}
+let ansichtKamera = "ecke";
+
+function bindeKamera(canvas) {
+  const zeiger = new Map(); let start = null;
+  canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); zeiger.set(e.pointerId, [e.clientX, e.clientY]); start = null; });
+  canvas.addEventListener("pointermove", e => {
+    if (!zeiger.has(e.pointerId)) return;
+    const prev = zeiger.get(e.pointerId); zeiger.set(e.pointerId, [e.clientX, e.clientY]);
+    const c = renderer.cam;
+    if (zeiger.size === 2) {
+      const [a, b] = [...zeiger.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (start != null && c.modus === "orbit") c.dist = clamp(c.dist * start / d, 1.2, 25);
+      start = d;
+    } else {
+      const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+      if (c.modus === "orbit") { c.yaw -= dx * 0.008; c.pitch = clamp(c.pitch + dy * 0.006, 0.08, 1.55); }
+      else { c.blick += dx * 0.006; c.neig = clamp(c.neig - dy * 0.005, -1.2, 1.0); }
+    }
+    frame();
+  });
+  const ende = e => { zeiger.delete(e.pointerId); start = null; };
+  canvas.addEventListener("pointerup", ende); canvas.addEventListener("pointercancel", ende);
+  canvas.addEventListener("wheel", e => { e.preventDefault(); const c = renderer.cam; if (c.modus === "orbit") { c.dist = clamp(c.dist * (1 + Math.sign(e.deltaY) * 0.08), 1.2, 25); frame(); } }, { passive: false });
+}
+function gehe(schritt) {
+  const c = renderer.cam; if (c.modus !== "auge") return;
+  const poly = polygon(plan.raum);
+  const nx = c.pos[0] + Math.sin(c.blick) * schritt, ny = c.pos[2] - Math.cos(c.blick) * schritt;
+  if (innen(poly, nx, ny)) { c.pos = [nx, c.pos[1], ny]; frame(); }
+}
+
+/* ---------- SVG-Grundriss ---------- */
+function svgPlan() {
+  const r = plan.raum, poly = polygon(r), W = waende(r);
+  const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 0.55, vbW = maxX - minX + 2 * pad, vbH = maxY - minY + 2 * pad;
+  const sw = 0.012; // Linienstärke in Metern
+  let s = `<svg id="p3svg" viewBox="${minX - pad} ${minY - pad} ${vbW} ${vbH}" role="img" aria-label="Grundriss" style="width:100%;height:auto;display:block;touch-action:none">`;
+  s += `<defs><pattern id="p3schr" width="0.08" height="0.08" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.08" stroke="#b9c3d8" stroke-width="0.012"/></pattern></defs>`;
+  s += `<polygon points="${poly.map(p => p.join(",")).join(" ")}" fill="#ffffff" stroke="none"/>`;
+  // Dachschräge
+  if (r.schraege && W[r.schraege.wand]) {
+    const w = W[r.schraege.wand], t = r.schraege.tiefe;
+    const q = [w.a, w.b, [w.b[0] + w.n[0] * t, w.b[1] + w.n[1] * t], [w.a[0] + w.n[0] * t, w.a[1] + w.n[1] * t]];
+    s += `<clipPath id="p3clip"><polygon points="${poly.map(p => p.join(",")).join(" ")}"/></clipPath>`;
+    s += `<polygon clip-path="url(#p3clip)" points="${q.map(p => p.join(",")).join(" ")}" fill="url(#p3schr)"/>`;
+    s += `<line clip-path="url(#p3clip)" x1="${q[3][0]}" y1="${q[3][1]}" x2="${q[2][0]}" y2="${q[2][1]}" stroke="#7d8bb0" stroke-width="${sw}" stroke-dasharray="0.06 0.04"/>`;
+  }
+  // Leitungen (Installateur)
+  if (ansicht === "installateur") {
+    const netz = leitungen(plan);
+    const pl = z => z.pts.map(p => `${r2(p[0])},${r2(p[2])}`).join(" ");
+    netz.zuege.forEach(z => s += `<polyline points="${pl(z)}" fill="none" stroke="${MEDIEN[z.m].farbe}" stroke-width="${z.m.startsWith("aw") ? 0.035 : 0.018}" stroke-linecap="round" opacity="0.9"/>`);
+    netz.stiche.filter(z => z.unterBoden).forEach(z => s += `<polyline points="${pl(z)}" fill="none" stroke="${MEDIEN[z.m].farbe}" stroke-width="0.035" stroke-dasharray="0.05 0.03" opacity="0.9"/>`);
+    const sp = netz.strangP;
+    s += `<g data-strang="1" style="cursor:grab"><rect x="${sp[0] - 0.13}" y="${sp[1] - 0.13}" width="0.26" height="0.26" rx="0.03" fill="#6b7280"/><text x="${sp[0]}" y="${sp[1] + 0.045}" font-size="0.13" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">S</text></g>`;
+  }
+  // Objekte
+  plan.objekte.forEach(o => {
+    const e = ecken(o), t = TYPEN[o.typ], sel = o.id === auswahl;
+    const c = rueckMitte(o), { f } = achsen(o);
+    const fill = o.typ === "vorwand" ? "#d9dfe9" : o.typ === "dusche" ? "#e9f1f8" : "#f7f9fc";
+    s += `<g data-obj="${o.id}" style="cursor:grab">`;
+    s += `<polygon points="${e.map(p => p.join(",")).join(" ")}" fill="${fill}" stroke="${sel ? "#2f3f73" : "#7d8bb0"}" stroke-width="${sel ? 0.03 : sw}"/>`;
+    if (o.typ === "wc") s += `<ellipse cx="${o.x + f[0] * 0.06}" cy="${o.y + f[1] * 0.06}" rx="${Math.abs(f[0]) > 0.5 ? 0.2 : 0.15}" ry="${Math.abs(f[0]) > 0.5 ? 0.15 : 0.2}" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
+    if (o.typ === "dusche") s += `<circle cx="${o.x}" cy="${o.y}" r="0.05" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
+    s += `<text x="${o.x}" y="${o.y + (o.typ === "dusche" ? -0.12 : 0.05)}" font-size="0.14" text-anchor="middle" fill="#2f3f73" font-family="sans-serif" font-weight="700" pointer-events="none">${t.kurz}</text>`;
+    s += `</g>`;
+    void c;
+  });
+  // Wände dick zeichnen
+  s += `<polygon points="${poly.map(p => p.join(",")).join(" ")}" fill="none" stroke="#2f3f73" stroke-width="0.09" stroke-linejoin="miter"/>`;
+  // Tür, Fenster
+  const P = (w, u, d = 0) => [w.a[0] + w.dir[0] * u + w.n[0] * d, w.a[1] + w.dir[1] * u + w.n[1] * d];
+  if (r.tuer && W[r.tuer.wand]) {
+    const w = W[r.tuer.wand], u0 = clamp(r.tuer.pos, 0, w.len - 0.4), u1 = Math.min(w.len, u0 + r.tuer.breite);
+    const a = P(w, u0), b = P(w, u1), q = P(w, u0, u1 - u0);
+    s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#fff" stroke-width="0.1"/>`;
+    s += `<line x1="${a[0]}" y1="${a[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#2f3f73" stroke-width="${sw * 1.5}"/>`;
+    s += `<path d="M ${q[0]} ${q[1]} A ${u1 - u0} ${u1 - u0} 0 0 ${0} ${b[0]} ${b[1]}" fill="none" stroke="#7d8bb0" stroke-width="${sw}" stroke-dasharray="0.03 0.02"/>`;
+  }
+  if (r.fenster && W[r.fenster.wand]) {
+    const w = W[r.fenster.wand], u0 = clamp(r.fenster.pos, 0, w.len - 0.3), u1 = Math.min(w.len, u0 + r.fenster.breite);
+    const a = P(w, u0), b = P(w, u1);
+    s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#fff" stroke-width="0.1"/>`;
+    [-0.025, 0.025].forEach(d => { const a2 = P(w, u0, d), b2 = P(w, u1, d); s += `<line x1="${a2[0]}" y1="${a2[1]}" x2="${b2[0]}" y2="${b2[1]}" stroke="#5aa9dc" stroke-width="${sw * 1.5}"/>`; });
+  }
+  // Wandbezeichnungen und Maße
+  W.forEach(w => {
+    const m = P(w, w.len / 2, -0.2);
+    let ang = Math.atan2(w.dir[1], w.dir[0]) * 180 / Math.PI; if (ang > 90.1 || ang < -90.1) ang += 180;
+    s += `<text x="${m[0]}" y="${m[1]}" transform="rotate(${r2(ang)} ${m[0]} ${m[1]})" dominant-baseline="middle" font-size="0.12" text-anchor="middle" fill="#5d6a88" font-family="sans-serif">${WAND(w.i)} · ${fmtM(w.len)}</text>`;
+  });
+  // Achsmaße des ausgewählten Objekts
+  const o = plan.objekte.find(x => x.id === auswahl);
+  if (o) {
+    const am = achsmasse(plan, o);
+    [["links", -1], ["rechts", 1]].forEach(([k, sg]) => {
+      const d = am[k]; if (!isFinite(d)) return;
+      const a = am.p, b = [a[0] + am.u[0] * d * sg, a[1] + am.u[1] * d * sg], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#c2392b" stroke-width="${sw}" stroke-dasharray="0.04 0.025"/>`;
+      s += `<rect x="${mid[0] - 0.21}" y="${mid[1] - 0.09}" width="0.42" height="0.15" rx="0.03" fill="#fff" stroke="#c2392b" stroke-width="0.008"/>`;
+      s += `<text x="${mid[0]}" y="${mid[1] + 0.025}" font-size="0.1" text-anchor="middle" fill="#c2392b" font-family="sans-serif" font-weight="700">${fmtCm(d)}</text>`;
+    });
+  }
+  s += `</svg>`;
+  return s;
+}
+
+function svgPunkt(svg, ev) {
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y];
+}
+function bindePlan() {
+  const svg = document.getElementById("p3svg"); if (!svg || svg.dataset.gebunden) return; svg.dataset.gebunden = "1";
+  let drag = null;
+  svg.addEventListener("pointerdown", ev => {
+    const g = ev.target.closest("[data-obj],[data-strang]");
+    if (!g) { if (auswahl) { auswahl = null; aktualisiere({ nur2d: true }); } return; }
+    ev.preventDefault();
+    svg.setPointerCapture(ev.pointerId);
+    const p = svgPunkt(svg, ev);
+    if (g.dataset.strang) { drag = { strang: true }; return; }
+    const o = plan.objekte.find(x => x.id === g.dataset.obj);
+    if (auswahl !== o.id) { auswahl = o.id; }
+    // Objekte, die vor einer Vorwand stehen, wandern mit
+    const mit = o.typ === "vorwand" ? plan.objekte.filter(x => x !== o && vorwandHinter(plan, x) === o).map(x => ({ x, dx: x.x - o.x, dy: x.y - o.y })) : [];
+    drag = { o, off: [o.x - p[0], o.y - p[1]], mit, bewegt: false };
+    aktualisiere({ nur2d: true, panel: true });
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!drag) return;
+    const p = svgPunkt(svg, ev);
+    if (drag.strang) {
+      const U = umfang(plan), hit = sAufUmfang(U, p[0], p[1]);
+      const g = U.segs.find(x => hit.s >= x.s0 - 1e-9 && hit.s <= x.s0 + x.len + 1e-9);
+      plan.strang = { wand: g.i, pos: r2(hit.s - g.s0) };
+      aktualisiere({ nur2d: true, ohneSpeichern: true });
+      return;
+    }
+    const o = drag.o;
+    o.x = p[0] + drag.off[0]; o.y = p[1] + drag.off[1];
+    einrasten(plan, o);
+    drag.mit.forEach(m => { m.x.x = o.x + m.dx; m.x.y = o.y + m.dy; });
+    drag.bewegt = true;
+    aktualisiere({ nur2d: true, ohneSpeichern: true });
+  });
+  const ende = () => { if (!drag) return; drag = null; aktualisiere({ panel: true }); };
+  svg.addEventListener("pointerup", ende); svg.addEventListener("pointercancel", ende);
+}
+
+/* ---------- Kosten aus dem Plan ---------- */
+function kosten() {
+  const st = plan.stufe, P = ctx.produkte.filter(p => p.stufe === st);
+  const erste = k => P.find(p => p.kategorie === k);
+  const pos = [];
+  const add = (txt, preis) => pos.push({ txt, preis });
+  for (const o of plan.objekte) {
+    const ks = { wc: ["wc"], waschtisch: ["waschtisch", "waschtischarmatur"], dusche: ["duschwanne", "duscharmatur"], wanne: ["badewanne", "wannenarmatur"] }[o.typ];
+    if (ks) ks.forEach(k => { const p = erste(k); if (p) add(p.bezeichnung, p.preis_eur); });
+    if (o.typ === "waschtisch" && o.opt.spiegel !== false) { const p = erste("spiegel"); if (p) add(p.bezeichnung, p.preis_eur); }
+    if (o.typ === "vorwand") {
+      const davor = plan.objekte.find(x => vorwandHinter(plan, x) === o);
+      const sort = davor?.typ === "wc" ? (o.opt.hoch === "raum" ? 20 : 10) : davor?.typ === "waschtisch" ? 30 : davor?.typ === "dusche" ? 40 : (o.opt.hoch === "raum" ? 20 : 10);
+      const b = ctx.bausteine.find(x => x.sortierung === sort);
+      if (b) add(b.bezeichnung, b.preis_eur);
+    }
+  }
+  const e = ctx.einst[st] || { pauschale_eur: 0, spanne_prozent: 15 };
+  const mat = pos.reduce((s, p) => s + (Number(p.preis_eur ?? p.preis) || 0), 0);
+  const fehlt = pos.filter(p => p.preis == null).length;
+  const basis = mat + Number(e.pauschale_eur || 0), sp = Number(e.spanne_prozent || 15) / 100;
+  return { pos, mat, fehlt, pauschale: Number(e.pauschale_eur || 0), von: basis * (1 - sp), bis: basis * (1 + sp), e };
+}
+
+/* ---------- Seitenaufbau ---------- */
+function html() {
+  const r = plan.raum, W = waende(r), g = plan.gestaltung;
+  const wandOpt = (sel, leer) => (leer ? `<option value="-1" ${sel == null || sel < 0 ? "selected" : ""}>${leer}</option>` : "") + W.map(w => `<option value="${w.i}" ${sel === w.i ? "selected" : ""}>Wand ${WAND(w.i)} (${fmtM(w.len)})</option>`).join("");
+  const num = (id, val, label, step = 0.01, min = 0, max = 20) => `<label class="feld" for="${id}">${label}<input type="number" id="${id}" value="${r2(val)}" step="${step}" min="${min}" max="${max}" inputmode="decimal"></label>`;
+  const sel = (id, label, opts, val) => `<label class="feld" for="${id}">${label}<select id="${id}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(v.name || v)}</option>`).join("")}</select></label>`;
+  const inst = ansicht === "installateur";
+  return `
+  <section class="karte stapel bildbuehne" style="padding:10px">
+    <div class="p3leiste">
+      <div class="p3umschalter" role="group" aria-label="Ansicht">
+        <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
+        <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
+      </div>
+      <div class="p3umschalter" role="group" aria-label="Kamera">
+        <button class="btn klein" data-kamera="ecke">Ecke</button>
+        <button class="btn klein" data-kamera="oben">Von oben</button>
+        <button class="btn klein" data-kamera="auge">Augenhöhe</button>
+      </div>
+    </div>
+    <div class="p3canvaswrap">
+      <canvas id="p3canvas" aria-label="3D-Ansicht des Bades"></canvas>
+      <div class="p3geh" id="p3geh" ${renderer && renderer.cam.modus === "auge" ? "" : "hidden"}>
+        <button class="btn klein" id="p3vor" aria-label="Vorwärts">▲</button>
+        <button class="btn klein" id="p3zur" aria-label="Rückwärts">▼</button>
+      </div>
+      <p class="p3tipp">${renderer && renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"}</p>
+    </div>
+    ${inst ? legende() : ""}
+  </section>
+
+  <div class="layout">
+    <section class="karte stapel">
+      <div class="zeile" style="justify-content:space-between"><h2>Grundriss</h2><span class="leise" id="p3Status">${esc(status)}</span></div>
+      <div id="p3plan">${svgPlan()}</div>
+      <p class="leise" style="margin:0">Objekte ziehen, sie rasten an Wand oder Vorwand ein. Antippen zeigt die Achsmaße.${inst ? " Das graue „S“ ist der Strang, ihn entlang der Wand ziehen." : ""}</p>
+      <div class="zeile" style="gap:6px">${Object.entries(TYPEN).map(([k, t]) => `<button class="btn klein" data-neu="${k}">+ ${t.kurz === "VW" ? "Vorwand" : esc(t.name)}</button>`).join("")}</div>
+      <div id="p3panel">${panel()}</div>
+    </section>
+
+    <section class="karte stapel">
+      ${inst ? installateurPanel() : kundenPanel()}
+      <details class="p3raum" ${plan._raumOffen ? "open" : ""}>
+        <summary><h3 style="display:inline">Raum, Tür, Fenster, Dachschräge</h3></summary>
+        <div class="stapel" style="margin-top:10px">
+          <div class="zeile">${sel("p3form", "Form", { rechteck: "Rechteck", L: "L-Form" }, r.form)}${num("p3L", r.laenge, "Länge (m)", 0.01, 1, 12)}${num("p3B", r.breite, "Breite (m)", 0.01, 1, 12)}${num("p3H", r.hoehe, "Raumhöhe (m)", 0.01, 1.8, 4)}</div>
+          ${r.form === "L" ? `<div class="zeile">${sel("p3ecke", "Ausschnitt-Ecke", { ro: "rechts oben", ru: "rechts unten", lu: "links unten", lo: "links oben" }, r.ecke)}${num("p3lL", r.lL, "Ausschnitt Länge (m)", 0.01, 0.3, 10)}${num("p3lB", r.lB, "Ausschnitt Breite (m)", 0.01, 0.3, 10)}</div>` : ""}
+          <div class="zeile"><label class="feld" for="p3tw">Tür in<select id="p3tw">${wandOpt(r.tuer?.wand)}</select></label>${num("p3tp", r.tuer?.pos ?? 0.3, "Abstand vom Wandanfang (m)")}${num("p3tb", r.tuer?.breite ?? 0.8, "Türbreite (m)", 0.01, 0.5, 1.5)}</div>
+          <div class="zeile"><label class="feld" for="p3fw">Fenster in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
+          <div class="zeile"><label class="feld" for="p3sw">Dachschräge an<select id="p3sw">${wandOpt(r.schraege ? r.schraege.wand : -1, "keine Schräge")}</select></label>${r.schraege ? num("p3sk", r.schraege.kniestock, "Kniestock (m)", 0.01, 0.3, 2.5) + num("p3st", r.schraege.tiefe, "Schräge bis volle Höhe nach (m)", 0.01, 0.2, 5) : ""}</div>
+          <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
+        </div>
+      </details>
+    </section>
+  </div>`;
+}
+function legende() {
+  return `<div class="zeile p3legende">${Object.values(MEDIEN).map(m => `<span><i style="background:${m.farbe}"></i>${m.name}</span>`).join("")}<span><i style="background:#6b7280"></i>Strang</span></div>`;
+}
+function kundenPanel() {
+  const g = plan.gestaltung, k = kosten();
+  const stufen = ["basis", "komfort", "premium"];
+  const opt = (id, label, obj, val) => `<label class="feld" for="${id}">${label}<select id="${id}">${Object.entries(obj).map(([key, v]) => `<option value="${key}" ${key === val ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>`;
+  return `
+    <h2>Gestaltung</h2>
+    <div class="zeile">${opt("p3gw", "Wandfliese", WANDFLIESEN, g.wand)}${opt("p3gb", "Boden", BOEDEN, g.boden)}</div>
+    <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
+    <h2 style="margin-top:6px">Kostenrahmen</h2>
+    <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>Vigour ${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
+    <dl class="summe">
+      ${k.pos.map(p => `<dt>${esc(p.txt)}</dt><dd>${p.preis == null ? '<span class="fehlt">Preis fehlt</span>' : ctx.eur(p.preis)}</dd>`).join("")}
+      <dt>Pauschale Rückbau, Installation, Fliesen, Montage</dt><dd>${k.pauschale ? ctx.eur(k.pauschale) : '<span class="fehlt">nicht hinterlegt</span>'}</dd>
+      <dt style="padding-top:8px">Voraussichtlich</dt><dd class="gross" style="padding-top:4px">${ctx.eur(k.von)} – ${ctx.eur(k.bis)}</dd>
+    </dl>
+    ${k.fehlt ? `<div class="hinweis">${k.fehlt} Position(en) ohne Preis. Unter „Produkte &amp; Preise“ ergänzen.</div>` : ""}`;
+}
+function installateurPanel() {
+  const n = leitungen(plan), h = hinweise(plan);
+  const zeile = (m) => n.laenge[m] > 0.005 ? `<dt><i class="p3dot" style="background:${MEDIEN[m].farbe}"></i>${MEDIEN[m].name}</dt><dd>${fmtM(n.laenge[m])}</dd>` : "";
+  const W = waende(plan.raum);
+  return `
+    <h2>Leitungen</h2>
+    <dl class="summe">${["kw", "ww", "aw50", "aw100"].map(zeile).join("") || "<dt>Keine Entnahmestellen im Plan</dt><dd></dd>"}</dl>
+    <p class="leise" style="margin:0">Richtwerte ohne Formteile und Verschnitt. Trinkwasser waagerecht in 30 / 36 cm Höhe in der Vorwand, Abwasser mit 2 % Gefälle zum Strang.</p>
+    ${n.anzahl ? `<div class="hinweis">Gefälle: Der entfernteste Abwasseranschluss liegt <b>${fmtCm(n.maxFall)}</b> über Rohsohle am Strang. Strang in Wand ${WAND(clamp(plan.strang.wand, 0, W.length - 1))}, ${fmtM(plan.strang.pos)} vom Wandanfang.</div>` : ""}
+    ${h.length ? h.map(x => `<div class="fehler">${esc(x)}</div>`).join("") : `<p class="leise" style="margin:0">Keine Kollisionen gefunden.</p>`}`;
+}
+function panel() {
+  const o = plan.objekte.find(x => x.id === auswahl);
+  if (!o) return `<p class="leise" style="margin:0">Kein Objekt ausgewählt.</p>`;
+  const t = TYPEN[o.typ], am = achsmasse(plan, o);
+  const num = (id, val, label) => `<label class="feld" for="${id}" style="flex:1 1 110px">${label}<input type="number" id="${id}" value="${Math.round(val * 100)}" step="1" min="10" max="400" inputmode="numeric"></label>`;
+  let opt = "";
+  if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
+  if (o.typ === "dusche") opt = `<label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
+  if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
+  return `<div class="stapel" style="gap:10px;border-top:1px solid var(--linie);padding-top:12px">
+    <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3>
+      <div class="zeile" style="gap:6px"><button class="btn klein" id="p3dreh">Drehen</button><button class="btn klein" id="p3weg">Entfernen</button></div></div>
+    <div class="zeile">${num("p3ow", o.w, "Breite (cm)")}${num("p3od", o.d, "Tiefe (cm)")}${opt}</div>
+    <div class="zeile" style="gap:6px;align-items:center">
+      <span class="leise">Verschieben entlang der Wand:</span>
+      <button class="btn klein" data-schub="-0.05">−5</button><button class="btn klein" data-schub="-0.01">−1</button>
+      <button class="btn klein" data-schub="0.01">+1</button><button class="btn klein" data-schub="0.05">+5 cm</button>
+    </div>
+    <p class="leise" style="margin:0">Achsmaß zur Wand links <b>${isFinite(am.links) ? fmtCm(am.links) : "–"}</b>, rechts <b>${isFinite(am.rechts) ? fmtCm(am.rechts) : "–"}</b>.</p>
+  </div>`;
+}
+
+function aktualisiere(o = {}) {
+  if (!ctx || !ctx.box.isConnected) return;
+  if (o.nur2d) {
+    const alt = document.getElementById("p3svg");
+    const tmp = document.createElement("div"); tmp.innerHTML = svgPlan();
+    const neu = tmp.firstElementChild;
+    if (alt) { alt.setAttribute("viewBox", neu.getAttribute("viewBox")); alt.innerHTML = neu.innerHTML; }
+    else { document.getElementById("p3plan").innerHTML = ""; document.getElementById("p3plan").appendChild(neu); bindePlan(); }
+    if (o.panel) { document.getElementById("p3panel").innerHTML = panel(); bindePanel(); }
+    clearTimeout(aktualisiere._t); aktualisiere._t = setTimeout(neuZeichnen3D, 60);
+    if (!o.ohneSpeichern) speichere();
+    return;
+  }
+  zeichneSeite();
+  if (!o.ohneSpeichern) speichere();
+}
+
+function zeichneSeite() {
+  const cam = renderer ? { ...renderer.cam } : null;
+  if (renderer) { try { renderer.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (_) { } }
+  const offen = ctx.box.querySelector("details.p3raum")?.open; if (offen != null) plan._raumOffen = offen;
+  ctx.box.innerHTML = html();
+  const canvas = document.getElementById("p3canvas");
+  try {
+    renderer = new Renderer(canvas);
+    if (cam) renderer.cam = cam; else kameraStart("ecke");
+    bindeKamera(canvas);
+    new ResizeObserver(() => frame()).observe(canvas);
+    neuZeichnen3D();
+  } catch (e) {
+    canvas.replaceWith(Object.assign(document.createElement("div"), { className: "fehler", textContent: e.message }));
+    renderer = null;
+  }
+  bindePlan(); bindePanel(); bindeFormular();
+}
+
+function bindePanel() {
+  const o = plan.objekte.find(x => x.id === auswahl);
+  if (!o) return;
+  const $ = id => document.getElementById(id);
+  $("p3dreh").onclick = () => { o.rot = (o.rot + 90) % 360; aktualisiere({ nur2d: true, panel: true }); };
+  $("p3weg").onclick = () => { plan.objekte = plan.objekte.filter(x => x !== o); auswahl = null; aktualisiere({ nur2d: true, panel: true }); };
+  $("p3ow").onchange = e => { o.w = clamp(Number(e.target.value) / 100, 0.1, 4); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
+  $("p3od").onchange = e => { o.d = clamp(Number(e.target.value) / 100, 0.05, 3); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3oh")) $("p3oh").onchange = e => { o.opt.hoch = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3obg")) $("p3obg").onchange = e => { o.opt.bodengleich = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3ous")) $("p3ous").onchange = e => { o.opt.unterschrank = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3osp")) $("p3osp").onchange = e => { o.opt.spiegel = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
+  document.querySelectorAll("[data-schub]").forEach(b => b.onclick = () => {
+    const { u } = achsen(o), d = Number(b.dataset.schub);
+    const mit = o.typ === "vorwand" ? plan.objekte.filter(x => x !== o && vorwandHinter(plan, x) === o) : [];
+    o.x += u[0] * d; o.y += u[1] * d; mit.forEach(m => { m.x += u[0] * d; m.y += u[1] * d; });
+    aktualisiere({ nur2d: true, panel: true });
+  });
+}
+function bindeFormular() {
+  const $ = id => document.getElementById(id);
+  const r = plan.raum;
+  document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
+  document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
+  if ($("p3vor")) { $("p3vor").onclick = () => gehe(0.25); $("p3zur").onclick = () => gehe(-0.25); }
+  document.querySelectorAll("[data-neu]").forEach(b => b.onclick = () => {
+    const typ = b.dataset.neu, t = TYPEN[typ], poly = polygon(r);
+    const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+    const o = { id: uid(), typ, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, rot: 0, w: t.w, d: t.d, opt: typ === "vorwand" ? { hoch: "halb" } : typ === "dusche" ? { bodengleich: true } : typ === "waschtisch" ? { unterschrank: true, spiegel: true } : {} };
+    plan.objekte.push(o); platziere(plan, o);
+    if (typ === "wc" && !vorwandHinter(plan, o)) {
+      // Vorwand automatisch dahinter setzen
+      const { b: bk, u } = achsen(o);
+      const v = { id: uid(), typ: "vorwand", x: o.x + bk[0] * (o.d / 2 + 0.10) , y: o.y + bk[1] * (o.d / 2 + 0.10), rot: o.rot, w: 1.20, d: 0.20, opt: { hoch: "halb" } };
+      plan.objekte.push(v); einrasten(plan, v, true);
+      const { f } = achsen(v);
+      o.x = v.x + f[0] * (v.d / 2 + o.d / 2); o.y = v.y + f[1] * (v.d / 2 + o.d / 2); o.rot = v.rot;
+      void u;
+    }
+    auswahl = o.id; aktualisiere({ nur2d: true, panel: true });
+  });
+  document.querySelectorAll("[data-p3stufe]").forEach(b => b.onclick = () => { plan.stufe = b.dataset.p3stufe; aktualisiere(); });
+  const g = plan.gestaltung;
+  const gs = { p3gw: "wand", p3gb: "boden", p3gh: "fliesenhoehe", p3ga: "armatur", p3gm: "moebel" };
+  Object.entries(gs).forEach(([id, k]) => { if ($(id)) $(id).onchange = e => { g[k] = e.target.value; aktualisiere(); }; });
+  const n = id => Number($(id).value);
+  const raumAend = () => { neuEinrasten(plan); aktualisiere(); };
+  $("p3form").onchange = e => { r.form = e.target.value; raumAend(); };
+  $("p3L").onchange = () => { r.laenge = clamp(n("p3L"), 1, 12); raumAend(); };
+  $("p3B").onchange = () => { r.breite = clamp(n("p3B"), 1, 12); raumAend(); };
+  $("p3H").onchange = () => { r.hoehe = clamp(n("p3H"), 1.8, 4); raumAend(); };
+  if ($("p3ecke")) { $("p3ecke").onchange = e => { r.ecke = e.target.value; raumAend(); }; $("p3lL").onchange = () => { r.lL = n("p3lL"); raumAend(); }; $("p3lB").onchange = () => { r.lB = n("p3lB"); raumAend(); }; }
+  $("p3tw").onchange = e => { r.tuer.wand = Number(e.target.value); raumAend(); };
+  $("p3tp").onchange = () => { r.tuer.pos = n("p3tp"); raumAend(); };
+  $("p3tb").onchange = () => { r.tuer.breite = n("p3tb"); raumAend(); };
+  $("p3fw").onchange = e => { const v = Number(e.target.value); r.fenster = v < 0 ? null : { wand: v, pos: r.fenster?.pos ?? 0.5, breite: r.fenster?.breite ?? 0.8, bruestung: r.fenster?.bruestung ?? 1.1, hoehe: r.fenster?.hoehe ?? 1.0 }; raumAend(); };
+  if (r.fenster) ["p3fp:pos", "p3fb:breite", "p3fbr:bruestung", "p3fh:hoehe"].forEach(s => { const [id, k] = s.split(":"); $(id).onchange = () => { r.fenster[k] = n(id); raumAend(); }; });
+  $("p3sw").onchange = e => { const v = Number(e.target.value); r.schraege = v < 0 ? null : { wand: v, kniestock: r.schraege?.kniestock ?? 1.0, tiefe: r.schraege?.tiefe ?? 1.2 }; raumAend(); };
+  if (r.schraege) { $("p3sk").onchange = () => { r.schraege.kniestock = n("p3sk"); raumAend(); }; $("p3st").onchange = () => { r.schraege.tiefe = n("p3st"); raumAend(); }; }
+}
+
+window.Plan3D = {
+  async zeige(box, c) {
+    ctx = { ...c, box };
+    box.innerHTML = `<p class="leise">3D-Plan wird geladen …</p>`;
+    plan = await lade(c.projekt);
+    auswahl = null; status = ""; renderer = null;
+    zeichneSeite();
+  },
+  // für Tests
+  _intern: { polygon, waende, leitungen, einrasten, standardPlan, achsmasse, hinweise, platziere, frei, neuEinrasten, ecken, ueberlappen },
+};
+})();
