@@ -174,7 +174,7 @@ function renderLogin(modus="login", info=""){
     setFehler("");
     if(modus==="login"){
       const { error } = await sb.auth.signInWithPassword({ email, password });
-      if(error){ setFehler(error.message==="Invalid login credentials"?"E-Mail oder Passwort stimmt nicht. Falls du das Konto gerade angelegt hast: erst den Link in der Bestätigungs-Mail antippen.":error.message); renderLogin(modus); }
+      if(error){ setFehler(/fetch|network|526|5\d\d/i.test(error.message+" "+(error.status||""))?"Der Server startet gerade (nach längerer Pause schläft er ein). Bitte in ein bis zwei Minuten erneut anmelden.":error.message==="Invalid login credentials"?"E-Mail oder Passwort stimmt nicht. Falls du das Konto gerade angelegt hast: erst den Link in der Bestätigungs-Mail antippen.":error.message); renderLogin(modus); }
     } else {
       const { error } = await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.href.split("#")[0] } });
       if(error){ setFehler(error.message); renderLogin(modus); }
