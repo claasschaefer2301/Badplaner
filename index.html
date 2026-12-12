@@ -112,8 +112,16 @@ table.liste input[type=number]{min-height:38px;width:110px;padding:6px 8px}
 #p3svg{max-height:460px}
 .p3mzraster{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
 .p3mzkarte{padding:12px}
-.p3mzpaar{display:flex;gap:8px;align-items:flex-start}
-.p3mz{width:0;min-width:0;height:auto;display:block;background:#fff;border:1px solid var(--linie);border-radius:6px}
+.p3mzpaar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:12px;align-items:start}
+@media (max-width:700px){.p3mzpaar{grid-template-columns:minmax(0,1fr)}}
+.p3mzansicht{min-width:0}
+.p3mzansicht .p3mz{width:auto;max-width:100%;max-height:380px;margin-inline:auto}
+.p3mz{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--linie);border-radius:6px}
+.p3hzbox{display:flex;flex-direction:column;gap:6px;min-width:0}
+.p3hztitel{font-weight:600;font-size:.92rem;color:var(--blau-tief)}
+.p3hz{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.p3hz img{width:100%;height:auto;border:1px solid var(--linie);border-radius:6px;background:#fff}
+.p3hz iframe{width:100%;height:480px;border:1px solid var(--linie);border-radius:6px;background:#fff}
 .p3dbl{margin:0;padding-left:18px;font-size:.9rem;display:flex;flex-direction:column;gap:4px}
 .p3nf{border:1px solid var(--linie);border-radius:8px;padding:8px 10px 10px;margin:0}
 .p3nf legend{font-weight:600;color:var(--blau-tief);padding:0 4px;font-size:.92rem}
@@ -138,7 +146,7 @@ footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=3"></script>
+<script src="plan3d.js?v=4"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -543,7 +551,7 @@ async function renderProdukte(){
         <td>${esc(p.bezeichnung)}<br><span class="leise">${esc(p.artikelnummer||"")} · ${esc(p.preis_quelle||"")}</span></td>
         <td><input type="number" id="pr_${p.id}" value="${p.preis_eur??""}" min="0" step="0.01" data-preis="${p.id}" placeholder="fehlt"></td>
         <td style="min-width:220px"><input type="text" id="dbu_${p.id}" value="${esc(p.datenblatt_url||"")}" data-dburl="${p.id}" placeholder="Link zum Datenblatt (https://…)" style="min-height:38px;padding:6px 8px">
-          <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?'<span class="leise">PDF hinterlegt</span>':""}<label class="btn klein" for="dbf_${p.id}">PDF hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
+          <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?'<span class="leise">PDF hinterlegt</span>':""}<label class="btn klein" for="dbf_${p.id}">PDF/Bild hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
         <td><label class="btn klein" for="bild_${p.id}">Foto<input type="file" id="bild_${p.id}" accept="image/*" data-bild="${p.id}" hidden></label></td>
       </tr>`).join("")}
       </tbody></table></div>

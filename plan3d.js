@@ -1061,7 +1061,7 @@ function svgAnsicht(teile, breite, punkte, hoehen, titel, achs, ymaxFest) {
   const L = 0.06 + hoehen.length * sp + f, R = 0.08, B = f * 3.2, T = f * 1.8;
   const vx = xmin - L, vw = xmax - xmin + L + R, vy = -ymax - T, vh = ymax + T + B;
   const Y = y => -y;
-  let s = `<svg viewBox="${r2(vx)} ${r2(vy)} ${r2(vw)} ${r2(vh)}" class="p3mz" style="flex:${r2(vw)} 1 0" role="img" aria-label="${esc(titel)}">`;
+  let s = `<svg viewBox="${r2(vx)} ${r2(vy)} ${r2(vw)} ${r2(vh)}" class="p3mz" role="img" aria-label="${esc(titel)}">`;
   s += `<text x="${r2(vx + f * 0.4)}" y="${r2(vy + f * 1.2)}" font-size="${f}" fill="#5d6a88" font-family="sans-serif" font-weight="700">${esc(titel)}</text>`;
   // Boden und Wand
   s += `<line x1="${r2(xmin - 0.05)}" y1="0" x2="${r2(xmax)}" y2="0" stroke="#2f3f73" stroke-width="${sw * 2}"/>`;
@@ -1090,31 +1090,30 @@ function svgAnsicht(teile, breite, punkte, hoehen, titel, achs, ymaxFest) {
   return s;
 }
 function massZeichnungen() {
+  const HAUPT = { wc: "wc", waschtisch: "waschtisch", dusche: "duschwanne", wanne: "badewanne" };
   const reihen = plan.objekte.map(o => {
     const t = TYPEN[o.typ], z = zeichnungTeile(o), am = achsmasse(plan, o);
-    const ym = Math.max(1.2, ...z.F.map(t => t.y1), ...z.S.map(t => t.y1), ...z.H.map(h => h[1])) + 0.1;
-    const front = svgAnsicht(z.F, o.w, z.P, z.H, "Ansicht", null, ym);
-    const seite = svgAnsicht(z.S, null, z.P.filter(q => !q.boden).map(q => ({ ...q, x: 0.0 })), z.H, "Seitenansicht", o.d, ym);
-    const kats = PRODUKTKAT[o.typ] || [];
-    const prods = kats.map(k => ctx.produkte.find(p => p.stufe === plan.stufe && p.kategorie === k)).filter(Boolean);
-    const links = prods.map(p => {
+    const ym = Math.max(1.2, ...z.F.map(q => q.y1), ...z.H.map(h => h[1])) + 0.1;
+    const ansicht = svgAnsicht(z.F, o.w, z.P, z.H, "Ansicht", null, ym);
+    const p = HAUPT[o.typ] && ctx.produkte.find(x => x.stufe === plan.stufe && x.kategorie === HAUPT[o.typ]);
+    let hersteller = "";
+    if (p) {
       const name = esc(p.bezeichnung);
-      if (p.datenblatt_pfad) return `<li><a href="#" data-dbpfad="${esc(p.datenblatt_pfad)}" target="_blank" rel="noopener">${name}: Herstellerzeichnung öffnen</a></li>`;
-      if (p.datenblatt_url) return `<li><a href="${esc(p.datenblatt_url)}" target="_blank" rel="noopener">${name}: Herstellerzeichnung öffnen</a></li>`;
-      return `<li>${name}: <span class="fehlt">keine Herstellerzeichnung hinterlegt</span></li>`;
-    }).join("");
-    const legende = z.P.length ? `<p class="leise" style="margin:0">${[...new Set(z.P.map(q => q.t))].map(m => `<i class="p3dot" style="background:${MEDIEN[m].farbe}"></i>${MEDIEN[m].name}`).join(" &nbsp; ")}</p>` : "";
+      const inhalt = p.datenblatt_pfad
+        ? `<div class="p3hz" data-dbpfad="${esc(p.datenblatt_pfad)}" data-art="${/\.pdf$/i.test(p.datenblatt_pfad) ? "pdf" : "bild"}"><span class="leise">Herstellerzeichnung wird geladen …</span></div>`
+        : p.datenblatt_url
+          ? `<div class="p3hz"><a class="btn klein" href="${esc(p.datenblatt_url)}" target="_blank" rel="noopener">Herstellerzeichnung öffnen</a></div>`
+          : `<div class="p3hz"><span class="leise">Noch keine Herstellerzeichnung hinterlegt. Unter „Produkte &amp; Preise“ als PDF oder Bild hochladen.</span></div>`;
+      hersteller = `<div class="p3hzbox"><div class="p3hztitel">${name}</div>${inhalt}</div>`;
+    }
     return `<div class="karte stapel p3mzkarte">
-      <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3><span class="leise">${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} cm${isFinite(am.links) && o.typ !== "vorwand" ? ` · Achse ${Math.round(am.links * 100)} / ${Math.round(am.rechts * 100)} cm von den Seitenwänden` : ""}</span></div>
-      <div class="p3mzpaar">${front}${seite}</div>
-      ${legende}
-      ${prods.length ? `<ul class="p3dbl">${links}</ul>` : ""}
+      <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3><span class="leise">${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} cm${isFinite(am.links) && o.typ !== "vorwand" ? ` · Achse ${Math.round(am.links * 100)} / ${Math.round(am.rechts * 100)} cm` : ""}</span></div>
+      <div class="p3mzpaar"><div class="p3mzansicht">${ansicht}</div>${hersteller}</div>
     </div>`;
   }).join("");
   return `<section class="karte stapel">
-    <div class="zeile" style="justify-content:space-between"><h2>Maßzeichnungen</h2><span class="leise">Maße in cm über OKFF</span></div>
-    <p class="leise" style="margin:0">Automatisch aus dem Plan und den Montagemaßen unter „Notizen &amp; Maße“. Für Bohr- und Anschlussmaße gelten die Herstellerzeichnungen der angebotenen Produkte (Stufe ${esc(ctx.einst[plan.stufe]?.bezeichnung || plan.stufe)}).</p>
-    <div class="p3mzraster">${reihen || '<p class="leise">Noch keine Objekte im Plan.</p>'}</div>
+    <div class="zeile" style="justify-content:space-between"><h2>Maßzeichnungen</h2><span class="leise">Maße in cm über OKFF · Stufe ${esc(ctx.einst[plan.stufe]?.bezeichnung || plan.stufe)}</span></div>
+    <div class="stapel">${reihen || '<p class="leise">Noch keine Objekte im Plan.</p>'}</div>
   </section>`;
 }
 function notizenPanel() {
@@ -1329,8 +1328,14 @@ function bindeFormular() {
     const v = i.value.trim(); if (v === "") delete o.mass[i.dataset.mk]; else o.mass[i.dataset.mk] = clamp(Number(v), 0, 400);
     aktualisiere();
   });
-  document.querySelectorAll("[data-dbpfad]").forEach(async a => {
-    try { const { data } = await ctx.sb.storage.from("bad-datenblaetter").createSignedUrl(a.dataset.dbpfad, 3600 * 6); if (data?.signedUrl) a.href = data.signedUrl; } catch (_) { }
+  document.querySelectorAll("[data-dbpfad]").forEach(async el => {
+    try {
+      const { data } = await ctx.sb.storage.from("bad-datenblaetter").createSignedUrl(el.dataset.dbpfad, 3600 * 6);
+      const url = data?.signedUrl; if (!url) throw 0;
+      el.innerHTML = el.dataset.art === "pdf"
+        ? `<iframe src="${esc(url)}#view=FitH&toolbar=0" title="Herstellerzeichnung"></iframe><a class="btn klein" href="${esc(url)}" target="_blank" rel="noopener">PDF in voller Größe öffnen</a>`
+        : `<img src="${esc(url)}" alt="Herstellerzeichnung">`;
+    } catch (_) { el.innerHTML = `<span class="leise">Herstellerzeichnung konnte nicht geladen werden.</span>`; }
   });
   document.querySelectorAll("[data-p3stufe]").forEach(b => b.onclick = () => { plan.stufe = b.dataset.p3stufe; aktualisiere(); });
   const g = plan.gestaltung;
