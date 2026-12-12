@@ -1,5 +1,5 @@
 // Edge Function "bad-generieren"
-// Nimmt ein Vorher-Foto + ausgewählte Vigour-Produkte und lässt Gemini das neue Bad einzeichnen.
+// Nimmt ein Vorher-Foto + ausgewählte Produkte und lässt Gemini das neue Bad einzeichnen.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -64,7 +64,7 @@ async function callGemini(key: string, prompt: string, images: Img[], aspect: st
     const img = findImage(await r1.json());
     if (img) return img;
     t1 = "Antwort ohne Bild";
-  } else t1 = `${r1.status}: ${(await r1.text()).slice(0, 400)}`;
+  } else { const tx = await r1.text(); if ([401, 403, 429].includes(r1.status) || (r1.status === 400 && /api.?key/i.test(tx))) throw new Error(verstaendlich(r1.status, tx)); t1 = `${r1.status}: ${tx.slice(0, 400)}`; }
 
   // 2. Versuch: klassisches generateContent
   const r2 = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
@@ -85,7 +85,20 @@ async function callGemini(key: string, prompt: string, images: Img[], aspect: st
     const reason = body?.candidates?.[0]?.finishReason ?? body?.promptFeedback?.blockReason ?? "unbekannt";
     throw new Error(`Gemini hat kein Bild geliefert (Grund: ${reason}).`);
   }
-  throw new Error(`Gemini-Fehler. Interactions: ${t1} | generateContent ${r2.status}: ${(await r2.text()).slice(0, 400)}`);
+  const tx2 = await r2.text();
+  if ([400, 401, 403, 429].includes(r2.status)) throw new Error(verstaendlich(r2.status, tx2));
+  throw new Error(`Gemini-Fehler. Interactions: ${t1} | generateContent ${r2.status}: ${tx2.slice(0, 400)}`);
+}
+
+function verstaendlich(status: number, text: string): string {
+  const t = text.toLowerCase();
+  if (status === 429 && (t.includes("free_tier") || t.includes("limit: 0") || t.includes("limit 0")))
+    return "Google lehnt Bilder im kostenlosen Kontingent ab. Bitte in AI Studio die Abrechnung für genau das Projekt aktivieren, zu dem dieser Schlüssel gehört, und Guthaben aufladen.";
+  if (status === 429) return "Zu viele Anfragen oder Monatslimit erreicht. Bitte kurz warten oder in AI Studio das Ausgabenlimit prüfen.";
+  if (status === 400 && t.includes("api key")) return "Der Gemini-Schlüssel ist ungültig. Bitte in AI Studio neu kopieren und unter „Einstellungen“ erneut speichern.";
+  if (status === 401 || status === 403) return "Der Schlüssel hat keinen Zugriff auf das Bildmodell. Bitte in AI Studio prüfen, ob die Gemini API für das Projekt aktiv ist und die Abrechnung eingerichtet ist.";
+  if (status === 404) return `Das Bildmodell ${MODEL} wurde nicht gefunden. Bitte Claude Bescheid geben, dann wird das Modell angepasst.`;
+  return `Gemini-Fehler ${status}: ${text.slice(0, 300)}`;
 }
 
 const KAT_LABEL: Record<string, string> = {
@@ -110,9 +123,16 @@ Deno.serve(async (req) => {
       const { data: k } = await admin.rpc("bad_hole_gemini_key");
       key = k ?? undefined;
     }
-    if (!key) return json({ fehler: "Der Gemini-Schlüssel fehlt noch. In der App unter „Produkte & Preise“ → „Gemini-Schlüssel“ eintragen." }, 500);
+    if (!key) return json({ fehler: "Der Gemini-Schlüssel fehlt noch. In der App unter „Einstellungen“ → „Gemini-Schlüssel“ eintragen." }, 500);
 
-    const { vorher_id, stufe, produkt_ids = [], bausteine = [], wunsch = "", aspect = "4:3", size = "1K" } = await req.json();
+    const body = await req.json();
+    if (body.test) {
+      // Schlüssel prüfen, ohne ein Bild zu erzeugen (kostenlos)
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}`, { headers: { "x-goog-api-key": key } });
+      if (r.ok) return json({ ok: true, modell: MODEL, hinweis: "Schlüssel gültig und Bildmodell erreichbar. Ob die Abrechnung aktiv ist, zeigt erst das erste erzeugte Bild." });
+      return json({ ok: false, fehler: verstaendlich(r.status, await r.text()) }, 200);
+    }
+    const { vorher_id, stufe, produkt_ids = [], bausteine = [], wunsch = "", aspect = "4:3", size = "1K" } = body;
     if (!vorher_id) return json({ fehler: "vorher_id fehlt" }, 400);
 
     const { data: vorher, error: vErr } = await admin.from("bad_bilder").select("*").eq("id", vorher_id).single();

@@ -1103,7 +1103,7 @@ function massZeichnungen() {
         ? `<div class="p3hz" data-dbpfad="${esc(p.datenblatt_pfad)}" data-art="${/\.pdf$/i.test(p.datenblatt_pfad) ? "pdf" : "bild"}"><span class="leise">Herstellerzeichnung wird geladen …</span></div>`
         : p.datenblatt_url
           ? `<div class="p3hz"><a class="btn klein" href="${esc(p.datenblatt_url)}" target="_blank" rel="noopener">Herstellerzeichnung öffnen</a></div>`
-          : `<div class="p3hz"><span class="leise">Noch keine Herstellerzeichnung hinterlegt. Unter „Produkte &amp; Preise“ als PDF oder Bild hochladen.</span></div>`;
+          : `<div class="p3hz"><span class="leise">Noch keine Herstellerzeichnung hinterlegt. Unter „Einstellungen“ als PDF oder Bild hochladen.</span></div>`;
       hersteller = `<div class="p3hzbox"><div class="p3hztitel">${name}</div>${inhalt}</div>`;
     }
     return `<div class="karte stapel p3mzkarte">
@@ -1202,13 +1202,13 @@ function kundenPanel() {
     <div class="zeile">${opt("p3gw", "Wandfliese", WANDFLIESEN, g.wand)}${opt("p3gb", "Boden", BOEDEN, g.boden)}</div>
     <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
     <h2 style="margin-top:6px">Kostenrahmen</h2>
-    <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>Vigour ${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
+    <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
     <dl class="summe">
       ${k.pos.map(p => `<dt>${esc(p.txt)}</dt><dd>${p.preis == null ? '<span class="fehlt">Preis fehlt</span>' : ctx.eur(p.preis)}</dd>`).join("")}
       <dt>Pauschale Rückbau, Installation, Fliesen, Montage</dt><dd>${k.pauschale ? ctx.eur(k.pauschale) : '<span class="fehlt">nicht hinterlegt</span>'}</dd>
       <dt style="padding-top:8px">Voraussichtlich</dt><dd class="gross" style="padding-top:4px">${ctx.eur(k.von)} – ${ctx.eur(k.bis)}</dd>
     </dl>
-    ${k.fehlt ? `<div class="hinweis">${k.fehlt} Position(en) ohne Preis. Unter „Produkte &amp; Preise“ ergänzen.</div>` : ""}`;
+    ${k.fehlt ? `<div class="hinweis">${k.fehlt} Position(en) ohne Preis. Unter „Einstellungen“ ergänzen.</div>` : ""}`;
 }
 function installateurPanel() {
   const n = leitungen(plan), h = hinweise(plan);

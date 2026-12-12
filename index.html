@@ -131,11 +131,11 @@ footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;
 </head>
 <body>
 <header class="kopf"><div class="kopf-in">
-  <img src="logo.jpg" alt="Schaefer Haustechnik">
+  <img src="logo.jpg" alt="Firmenlogo" id="kopflogo">
   <div class="titel">Badplaner</div>
   <nav id="nav" hidden>
     <button class="btn klein text" data-geh="projekte">Projekte</button>
-    <button class="btn klein text" data-geh="produkte">Produkte &amp; Preise</button>
+    <button class="btn klein text" data-geh="produkte">Einstellungen</button>
     <button class="btn klein text" id="abmelden">Abmelden</button>
   </nav>
 </div></header>
@@ -146,7 +146,7 @@ footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=4"></script>
+<script src="plan3d.js?v=5"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -373,7 +373,7 @@ function renderProjekt(){
       <section class="karte stapel">
         <h2>Neues Bad gestalten</h2>
         <div class="stufen" role="group" aria-label="Ausstattung">
-          ${STUFEN.map(s=>`<button class="stufe" data-st="${s}" aria-pressed="${s===st}"><b>${esc(S.einst[s]?.bezeichnung||s)}</b><span>Vigour ${esc(S.einst[s]?.serie||"")}</span></button>`).join("")}
+          ${STUFEN.map(s=>`<button class="stufe" data-st="${s}" aria-pressed="${s===st}"><b>${esc(S.einst[s]?.bezeichnung||s)}</b><span>${esc(S.einst[s]?.serie||"")}</span></button>`).join("")}
         </div>
         <div class="produkte">
           ${produkteDerStufe(st).map(p=>`
@@ -408,14 +408,14 @@ function renderProjekt(){
       <section class="karte stapel">
         <h2>Kostenrahmen ${esc(e.bezeichnung||"")}</h2>
         <dl class="summe">
-          <dt>Material Vigour ${esc(e.serie||"")} (${pr.ps.length} Positionen)</dt><dd>${eur(pr.mat)}</dd>
+          <dt>Material ${esc(e.serie||"")} (${pr.ps.length} Positionen)</dt><dd>${eur(pr.mat)}</dd>
           ${pr.bauAnzahl?`<dt>Wände &amp; Vorwand Geberit GIS (${pr.bauAnzahl} Positionen)</dt><dd>${eur(pr.bau)}</dd>`:""}
           <dt>Pauschale Rückbau, Installation, Fliesen, Montage</dt><dd>${pr.pauschale?eur(pr.pauschale):'<span class="fehlt">nicht hinterlegt</span>'}</dd>
           <dt style="padding-top:8px">Voraussichtlich</dt><dd class="gross" style="padding-top:4px">${eur(pr.von)} – ${eur(pr.bis)}</dd>
         </dl>
-        ${pr.bauFehlt?`<div class="hinweis">${pr.bauFehlt} Wand-Baustein(e) ohne Preis. Unter „Produkte &amp; Preise“ ergänzen.</div>`:""}
-        ${pr.fehlt?`<div class="hinweis">${pr.fehlt} Produkt(e) ohne Preis. Unter „Produkte &amp; Preise“ ergänzen.</div>`:""}
-        ${!pr.pauschale?`<div class="hinweis">Für eine echte Spanne bitte unter „Produkte &amp; Preise“ deine Pauschale für Arbeit und Fliesen je Stufe eintragen.</div>`:""}
+        ${pr.bauFehlt?`<div class="hinweis">${pr.bauFehlt} Wand-Baustein(e) ohne Preis. Unter „Einstellungen“ ergänzen.</div>`:""}
+        ${pr.fehlt?`<div class="hinweis">${pr.fehlt} Produkt(e) ohne Preis. Unter „Einstellungen“ ergänzen.</div>`:""}
+        ${!pr.pauschale?`<div class="hinweis">Für eine echte Spanne bitte unter „Einstellungen“ deine Pauschale für Arbeit und Fliesen je Stufe eintragen.</div>`:""}
         <p class="leise" style="margin:0">Materialpreise: Shoppreise als Richtwert. Spanne ±${Number(e.spanne_prozent||15)} %.</p>
       </section>
     </div>
@@ -505,7 +505,7 @@ async function renderProdukte(){
   const alle = [...S.produkte].sort((a,b)=>STUFEN.indexOf(a.stufe)-STUFEN.indexOf(b.stufe) || KAT_ORDER.indexOf(a.kategorie)-KAT_ORDER.indexOf(b.kategorie));
   app.innerHTML = `
   <div class="stapel">
-    <h1>Produkte &amp; Preise</h1>
+    <h1>Einstellungen</h1>
     ${S.fehler?`<div class="fehler">${esc(S.fehler)}</div>`:""}
     <section class="karte stapel">
       <h2>Mein Konto</h2>
@@ -517,18 +517,44 @@ async function renderProdukte(){
       ${S.pwOk?'<div class="hinweis">Passwort geändert.</div>':""}
     </section>
     <section class="karte stapel">
+      <h2>Firma</h2>
+      <p class="leise" style="margin:0">Name, Logo und Firmenfarbe erscheinen in der App und auf der Anmeldeseite.</p>
+      <div class="zeile" style="align-items:center">
+        <img src="${esc(logoUrl())}" alt="Aktuelles Logo" style="height:64px;width:auto;border:1px solid var(--linie);border-radius:6px;background:#fff;padding:4px">
+        <label class="btn klein" for="flogo">Logo hochladen<input type="file" id="flogo" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+        <label class="feld" for="ffarbe" style="flex:0 0 140px">Firmenfarbe<input type="color" id="ffarbe" value="${esc(S.firma?.farbe||"#435794")}" style="min-height:46px;padding:4px"></label>
+      </div>
+      <form id="firmaForm" class="stapel" autocomplete="off">
+        <div class="zeile">
+          <label class="feld" for="fname" style="flex:2 1 220px">Firmenname<input type="text" id="fname" value="${esc(S.firma?.name||"")}" required></label>
+          <label class="feld" for="fzusatz" style="flex:3 1 260px">Zusatz / Leistungen<input type="text" id="fzusatz" value="${esc(S.firma?.zusatz||"")}"></label>
+        </div>
+        <div class="zeile">
+          <label class="feld" for="fstr" style="flex:2 1 200px">Straße<input type="text" id="fstr" value="${esc(S.firma?.strasse||"")}"></label>
+          <label class="feld" for="fort" style="flex:2 1 200px">PLZ und Ort<input type="text" id="fort" value="${esc(S.firma?.plz_ort||"")}"></label>
+        </div>
+        <div class="zeile">
+          <label class="feld" for="ftel" style="flex:1 1 160px">Telefon<input type="text" id="ftel" value="${esc(S.firma?.telefon||"")}"></label>
+          <label class="feld" for="fmail" style="flex:1 1 200px">E-Mail<input type="email" id="fmail" value="${esc(S.firma?.email||"")}"></label>
+          <label class="feld" for="fweb" style="flex:1 1 200px">Webseite<input type="text" id="fweb" value="${esc(S.firma?.web||"")}"></label>
+        </div>
+        <div><button class="btn primär" type="submit">Firmendaten speichern</button> ${S.firmaOk?'<span class="leise">Gespeichert.</span>':""}</div>
+      </form>
+    </section>
+    <section class="karte stapel">
       <h2>Gemini-Schlüssel</h2>
       <p class="leise" style="margin:0">${keyOk?'<b style="color:var(--ok)">Hinterlegt.</b> Zum Ersetzen einfach einen neuen Schlüssel eintragen.':'<b style="color:var(--warn)">Noch nicht hinterlegt.</b> Ohne Schlüssel kann die App keine Bilder erzeugen.'} Der Schlüssel wird verschlüsselt in Supabase gespeichert und ist danach nicht mehr auslesbar.</p>
       <form id="keyForm" class="zeile" autocomplete="off">
         <label class="feld" for="gkey" style="flex:1 1 260px">API-Schlüssel aus Google AI Studio<input type="password" id="gkey" required minlength="20" placeholder="AIza…"></label>
         <button class="btn primär" type="submit" style="align-self:flex-end">Speichern</button>
       </form>
+      ${keyOk?`<div class="zeile"><button class="btn" id="keyTest" type="button">Verbindung testen</button><span class="leise" id="keyTestErg">${esc(S.keyTest||"")}</span></div>`:""}
     </section>
     <section class="karte stapel">
-      <h2>Pauschalen je Stufe</h2>
-      <p class="leise" style="margin:0">Arbeit, Rückbau, Installation, Fliesen und Nebenarbeiten als grobe Pauschale. Sie fließt in den Kostenrahmen ein.</p>
-      <div class="tabwrap"><table class="liste"><thead><tr><th>Stufe</th><th>Serie</th><th>Pauschale €</th><th>Spanne ± %</th></tr></thead><tbody>
-        ${STUFEN.map(s=>{const e=S.einst[s]||{};return `<tr><td><b>${esc(e.bezeichnung)}</b></td><td>Vigour ${esc(e.serie)}</td>
+      <h2>Ausstattungsstufen</h2>
+      <p class="leise" style="margin:0">Name der Stufe, Hersteller und Serie frei wählbar. Die Pauschale (Arbeit, Rückbau, Installation, Fliesen) fließt in den Kostenrahmen ein.</p>
+      <div class="tabwrap"><table class="liste"><thead><tr><th>Stufe</th><th>Hersteller und Serie</th><th>Pauschale €</th><th>Spanne ± %</th></tr></thead><tbody>
+        ${STUFEN.map(s=>{const e=S.einst[s]||{};return `<tr><td><input type="text" id="sb_${s}" value="${esc(e.bezeichnung)}" data-einst="${s}" data-feld="bezeichnung" data-text="1" style="min-height:38px;padding:6px 8px;width:130px"></td><td><input type="text" id="ss_${s}" value="${esc(e.serie)}" data-einst="${s}" data-feld="serie" data-text="1" placeholder="z. B. Villeroy &amp; Boch Subway 3.0" style="min-height:38px;padding:6px 8px;min-width:220px"></td>
         <td><input type="number" id="pa_${s}" value="${Number(e.pauschale_eur||0)}" min="0" step="100" data-einst="${s}" data-feld="pauschale_eur"></td>
         <td><input type="number" id="sp_${s}" value="${Number(e.spanne_prozent||15)}" min="0" max="50" step="1" data-einst="${s}" data-feld="spanne_prozent"></td></tr>`}).join("")}
       </tbody></table></div>
@@ -543,20 +569,75 @@ async function renderProdukte(){
     </section>
     <section class="karte stapel">
       <h2>Produkte</h2>
+      <details class="p3raum"><summary><b>Produkt hinzufügen (beliebiger Hersteller)</b></summary>
+        <form id="neuProd" class="stapel" style="margin-top:10px" autocomplete="off">
+          <div class="zeile">
+            <label class="feld" for="np_h" style="flex:1 1 160px">Hersteller<input type="text" id="np_h" required placeholder="z. B. Villeroy &amp; Boch"></label>
+            <label class="feld" for="np_s" style="flex:1 1 160px">Serie<input type="text" id="np_s" required placeholder="z. B. Subway 3.0"></label>
+            <label class="feld" for="np_st" style="flex:1 1 140px">Stufe<select id="np_st">${STUFEN.map(s=>`<option value="${s}">${esc(S.einst[s]?.bezeichnung||s)}</option>`).join("")}</select></label>
+            <label class="feld" for="np_k" style="flex:1 1 160px">Kategorie<select id="np_k">${KAT_ORDER.map(k=>`<option value="${k}">${KAT[k]}</option>`).join("")}</select></label>
+          </div>
+          <div class="zeile">
+            <label class="feld" for="np_b" style="flex:3 1 260px">Bezeichnung<input type="text" id="np_b" required></label>
+            <label class="feld" for="np_a" style="flex:1 1 140px">Artikelnummer<input type="text" id="np_a"></label>
+            <label class="feld" for="np_p" style="flex:1 1 120px">Preis €<input type="number" id="np_p" min="0" step="0.01"></label>
+          </div>
+          <label class="feld" for="np_ki">Aussehen für die Bild-KI (kurz, gern Englisch)<input type="text" id="np_ki" placeholder="z. B. white wall-hung rimless toilet with slim soft-close seat"></label>
+          <div><button class="btn primär" type="submit">Produkt anlegen</button></div>
+        </form>
+      </details>
       <p class="leise" style="margin:0">Mit einem Produktfoto (Herstellerbild) trifft die KI das Produkt deutlich genauer. Die Herstellerzeichnung (Link zum Datenblatt oder PDF) erscheint automatisch bei den Maßzeichnungen im 3D-Plan. Änderungen werden sofort gespeichert.</p>
       <div class="tabwrap"><table class="liste"><thead><tr><th>Foto</th><th>Stufe</th><th>Kategorie</th><th>Produkt</th><th>Preis €</th><th>Herstellerzeichnung</th><th></th></tr></thead><tbody>
       ${alle.map(p=>`<tr>
         <td>${p.bild_pfad&&S.urls["p:"+p.bild_pfad]?`<img class="mini" src="${S.urls["p:"+p.bild_pfad]}" alt="">`:`<span class="mini"></span>`}</td>
         <td>${esc(S.einst[p.stufe]?.bezeichnung||p.stufe)}</td><td>${KAT[p.kategorie]||p.kategorie}</td>
-        <td>${esc(p.bezeichnung)}<br><span class="leise">${esc(p.artikelnummer||"")} · ${esc(p.preis_quelle||"")}</span></td>
+        <td>${esc(p.bezeichnung)}<br><span class="leise">${esc(p.hersteller||"")} ${esc(p.serie||"")} · ${esc(p.artikelnummer||"")} · ${esc(p.preis_quelle||"")}</span></td>
         <td><input type="number" id="pr_${p.id}" value="${p.preis_eur??""}" min="0" step="0.01" data-preis="${p.id}" placeholder="fehlt"></td>
         <td style="min-width:220px"><input type="text" id="dbu_${p.id}" value="${esc(p.datenblatt_url||"")}" data-dburl="${p.id}" placeholder="Link zum Datenblatt (https://…)" style="min-height:38px;padding:6px 8px">
           <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?'<span class="leise">PDF hinterlegt</span>':""}<label class="btn klein" for="dbf_${p.id}">PDF/Bild hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
-        <td><label class="btn klein" for="bild_${p.id}">Foto<input type="file" id="bild_${p.id}" accept="image/*" data-bild="${p.id}" hidden></label></td>
+        <td><div class="stapel" style="gap:6px"><label class="btn klein" for="bild_${p.id}">Foto<input type="file" id="bild_${p.id}" accept="image/*" data-bild="${p.id}" hidden></label><button class="btn klein text" data-aus="${p.id}">Ausblenden</button></div></td>
       </tr>`).join("")}
       </tbody></table></div>
     </section>
   </div>`;
+  document.getElementById("firmaForm").onsubmit = e => { e.preventDefault(); lade(async()=>{
+    const v = id => document.getElementById(id).value.trim();
+    const neu = { name:v("fname"), zusatz:v("fzusatz")||null, strasse:v("fstr")||null, plz_ort:v("fort")||null, telefon:v("ftel")||null, email:v("fmail")||null, web:v("fweb")||null, geaendert_am:new Date().toISOString() };
+    const { error } = await sb.from("bad_firma").update(neu).eq("id",1); if(error) throw error;
+    S.firma = { ...S.firma, ...neu }; S.firmaOk = true; wendeFirmaAn(); renderProdukte();
+  }); };
+  document.getElementById("ffarbe").onchange = e => lade(async()=>{
+    const { error } = await sb.from("bad_firma").update({ farbe:e.target.value }).eq("id",1); if(error) throw error;
+    S.firma = { ...S.firma, farbe:e.target.value }; wendeFirmaAn();
+  });
+  document.getElementById("flogo").onchange = e => lade(async()=>{
+    const f = e.target.files[0]; if(!f) return;
+    if(f.size > 2*1024*1024) throw new Error("Das Logo ist größer als 2 MB. Bitte verkleinern.");
+    const ext = (f.name.split(".").pop()||"png").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const pfad = `logo-${Date.now()}.${ext}`;
+    const { error } = await sb.storage.from("bad-firma").upload(pfad, f, { contentType:f.type });
+    if(error) throw error;
+    const { error:e2 } = await sb.from("bad_firma").update({ logo_pfad:pfad }).eq("id",1); if(e2) throw e2;
+    S.firma = { ...S.firma, logo_pfad:pfad }; wendeFirmaAn(); renderProdukte();
+  });
+  if(document.getElementById("keyTest")) document.getElementById("keyTest").onclick = () => lade(async()=>{
+    const erg = document.getElementById("keyTestErg"); erg.textContent = "Wird geprüft …";
+    const { data, error } = await sb.functions.invoke("bad-generieren", { body:{ test:true } });
+    let msg = data?.hinweis || data?.fehler || "";
+    if(error){ msg = error.message; try{ const j = await error.context.json(); if(j?.fehler) msg = j.fehler; }catch(_){} }
+    S.keyTest = (data?.ok ? "✓ " : "✗ ") + msg; erg.textContent = S.keyTest;
+  });
+  document.getElementById("neuProd").onsubmit = e => { e.preventDefault(); lade(async()=>{
+    const v = id => document.getElementById(id).value.trim();
+    const preis = v("np_p")===""?null:Number(v("np_p"));
+    const neu = { hersteller:v("np_h"), serie:v("np_s"), stufe:v("np_st"), kategorie:v("np_k"), bezeichnung:v("np_b"), artikelnummer:v("np_a")||null, preis_eur:preis, preis_quelle: preis==null?"Preis fehlt – bitte ergänzen":"Eigener Preis", bild_beschreibung:v("np_ki")||null };
+    const { data, error } = await sb.from("bad_produkte").insert(neu).select().single(); if(error) throw error;
+    S.produkte.push(data); renderProdukte();
+  }); };
+  app.querySelectorAll("[data-aus]").forEach(b=>b.onclick=()=>lade(async()=>{
+    const { error } = await sb.from("bad_produkte").update({ aktiv:false }).eq("id", b.dataset.aus); if(error) throw error;
+    S.produkte = S.produkte.filter(x=>x.id!==b.dataset.aus); renderProdukte();
+  }));
   document.getElementById("pwForm").onsubmit = e => { e.preventDefault(); lade(async()=>{
     const { error } = await sb.auth.updateUser({ password: document.getElementById("npw").value });
     if(error) throw error; S.pwOk = true; renderProdukte();
@@ -566,8 +647,10 @@ async function renderProdukte(){
     if(error) throw error; renderProdukte();
   }); };
   app.querySelectorAll("[data-einst]").forEach(i=>i.onchange=()=>lade(async()=>{
-    const { error } = await sb.from("bad_einstellungen").update({ [i.dataset.feld]: Number(i.value)||0 }).eq("stufe", i.dataset.einst);
-    if(error) throw error; S.einst[i.dataset.einst][i.dataset.feld] = Number(i.value)||0;
+    const v = i.dataset.text ? i.value.trim() : (Number(i.value)||0);
+    if(i.dataset.text && !v) throw new Error("Bitte einen Namen eintragen.");
+    const { error } = await sb.from("bad_einstellungen").update({ [i.dataset.feld]: v }).eq("stufe", i.dataset.einst);
+    if(error) throw error; S.einst[i.dataset.einst][i.dataset.feld] = v;
   }));
   app.querySelectorAll("[data-bpreis]").forEach(i=>i.onchange=()=>lade(async()=>{
     const v = i.value===""?null:Number(i.value);
@@ -607,6 +690,20 @@ async function renderProdukte(){
     S.produkte.find(x=>x.id===i.dataset.bild).bild_pfad = pfad; renderProdukte();
   }));
 }
+
+/* ---------- Firma ---------- */
+function farbeDunkler(hex, f){ const n=parseInt(hex.slice(1),16); const c=[n>>16&255,n>>8&255,n&255].map(v=>Math.round(v*f)); return "#"+c.map(v=>v.toString(16).padStart(2,"0")).join(""); }
+function logoUrl(){ return S.firma?.logo_pfad ? sb.storage.from("bad-firma").getPublicUrl(S.firma.logo_pfad).data.publicUrl : "logo.jpg"; }
+function wendeFirmaAn(){
+  const f = S.firma; if(!f) return;
+  document.getElementById("kopflogo").src = logoUrl();
+  document.getElementById("kopflogo").alt = f.name || "Firmenlogo";
+  if(/^#[0-9a-f]{6}$/i.test(f.farbe||"")){ document.documentElement.style.setProperty("--blau", f.farbe); document.documentElement.style.setProperty("--blau-tief", farbeDunkler(f.farbe,0.72)); }
+}
+async function ladeFirma(){
+  try{ const { data } = await sb.from("bad_firma").select("*").eq("id",1).maybeSingle(); if(data){ S.firma=data; wendeFirmaAn(); } }catch(_){}
+}
+ladeFirma();
 
 /* ---------- Start ---------- */
 async function start(session){
