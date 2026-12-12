@@ -110,6 +110,13 @@ table.liste input[type=number]{min-height:38px;width:110px;padding:6px 8px}
 .p3legende span{display:inline-flex;align-items:center;gap:6px}
 .p3legende i,.p3dot{display:inline-block;width:18px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
 #p3svg{max-height:460px}
+.p3mzraster{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))}
+.p3mzkarte{padding:12px}
+.p3mzpaar{display:flex;gap:8px;align-items:flex-start}
+.p3mz{width:0;min-width:0;height:auto;display:block;background:#fff;border:1px solid var(--linie);border-radius:6px}
+.p3dbl{margin:0;padding-left:18px;font-size:.9rem;display:flex;flex-direction:column;gap:4px}
+.p3nf{border:1px solid var(--linie);border-radius:8px;padding:8px 10px 10px;margin:0}
+.p3nf legend{font-weight:600;color:var(--blau-tief);padding:0 4px;font-size:.92rem}
 details.p3raum summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
 footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;color:var(--grau)}
 </style>
@@ -131,7 +138,7 @@ footer.fuss{max-width:1200px;margin:0 auto;padding:0 16px 30px;font-size:.78rem;
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=2"></script>
+<script src="plan3d.js?v=3"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -528,13 +535,15 @@ async function renderProdukte(){
     </section>
     <section class="karte stapel">
       <h2>Produkte</h2>
-      <p class="leise" style="margin:0">Mit einem Produktfoto (Herstellerbild) trifft die KI das Produkt deutlich genauer. Änderungen werden sofort gespeichert.</p>
-      <div class="tabwrap"><table class="liste"><thead><tr><th>Foto</th><th>Stufe</th><th>Kategorie</th><th>Produkt</th><th>Preis €</th><th></th></tr></thead><tbody>
+      <p class="leise" style="margin:0">Mit einem Produktfoto (Herstellerbild) trifft die KI das Produkt deutlich genauer. Die Herstellerzeichnung (Link zum Datenblatt oder PDF) erscheint automatisch bei den Maßzeichnungen im 3D-Plan. Änderungen werden sofort gespeichert.</p>
+      <div class="tabwrap"><table class="liste"><thead><tr><th>Foto</th><th>Stufe</th><th>Kategorie</th><th>Produkt</th><th>Preis €</th><th>Herstellerzeichnung</th><th></th></tr></thead><tbody>
       ${alle.map(p=>`<tr>
         <td>${p.bild_pfad&&S.urls["p:"+p.bild_pfad]?`<img class="mini" src="${S.urls["p:"+p.bild_pfad]}" alt="">`:`<span class="mini"></span>`}</td>
         <td>${esc(S.einst[p.stufe]?.bezeichnung||p.stufe)}</td><td>${KAT[p.kategorie]||p.kategorie}</td>
         <td>${esc(p.bezeichnung)}<br><span class="leise">${esc(p.artikelnummer||"")} · ${esc(p.preis_quelle||"")}</span></td>
         <td><input type="number" id="pr_${p.id}" value="${p.preis_eur??""}" min="0" step="0.01" data-preis="${p.id}" placeholder="fehlt"></td>
+        <td style="min-width:220px"><input type="text" id="dbu_${p.id}" value="${esc(p.datenblatt_url||"")}" data-dburl="${p.id}" placeholder="Link zum Datenblatt (https://…)" style="min-height:38px;padding:6px 8px">
+          <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?'<span class="leise">PDF hinterlegt</span>':""}<label class="btn klein" for="dbf_${p.id}">PDF hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
         <td><label class="btn klein" for="bild_${p.id}">Foto<input type="file" id="bild_${p.id}" accept="image/*" data-bild="${p.id}" hidden></label></td>
       </tr>`).join("")}
       </tbody></table></div>
@@ -561,6 +570,23 @@ async function renderProdukte(){
     const v = i.value===""?null:Number(i.value);
     const { error } = await sb.from("bad_produkte").update({ preis_eur:v, preis_quelle: v==null?"Preis fehlt – bitte ergänzen":"Eigener Preis" }).eq("id", i.dataset.preis);
     if(error) throw error; const p = S.produkte.find(x=>x.id===i.dataset.preis); p.preis_eur=v; p.preis_quelle = v==null?"Preis fehlt – bitte ergänzen":"Eigener Preis";
+  }));
+  app.querySelectorAll("[data-dburl]").forEach(i=>i.onchange=()=>lade(async()=>{
+    const v = i.value.trim();
+    if(v && !/^https?:\/\//i.test(v)) throw new Error("Der Link muss mit https:// beginnen.");
+    const { error } = await sb.from("bad_produkte").update({ datenblatt_url: v||null }).eq("id", i.dataset.dburl);
+    if(error) throw error; S.produkte.find(x=>x.id===i.dataset.dburl).datenblatt_url = v||null;
+  }));
+  app.querySelectorAll("[data-dbdatei]").forEach(i=>i.onchange=()=>lade(async()=>{
+    const f = i.files[0]; if(!f) return;
+    if(f.size > 15*1024*1024) throw new Error("Die Datei ist größer als 15 MB.");
+    const ext = (f.name.split(".").pop()||"pdf").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const pfad = `${i.dataset.dbdatei}-${Date.now()}.${ext}`;
+    const { error } = await sb.storage.from("bad-datenblaetter").upload(pfad, f, { contentType: f.type || "application/pdf" });
+    if(error) throw error;
+    const { error:e2 } = await sb.from("bad_produkte").update({ datenblatt_pfad: pfad }).eq("id", i.dataset.dbdatei);
+    if(e2) throw e2;
+    S.produkte.find(x=>x.id===i.dataset.dbdatei).datenblatt_pfad = pfad; renderProdukte();
   }));
   app.querySelectorAll("[data-bild]").forEach(i=>i.onchange=()=>lade(async()=>{
     const f = i.files[0]; if(!f) return;

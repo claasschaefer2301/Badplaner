@@ -26,6 +26,21 @@ const TYPEN = {
   waschmaschine: { name: "Waschmaschine",        kurz: "WM", w: 0.60, d: 0.60, farbe: "#ffffff" },
 };
 const NASS = { wc: 1, waschtisch: 1, dusche: 1, wanne: 1, waschmaschine: 1 };
+/* Montagemaße je Objekt (cm über OK Fertigfußboden). Vorschlagswerte, im Notizbereich änderbar. */
+const MASSE = {
+  wc:            [["ok", "Oberkante Keramik", 40], ["aw", "Abwasser-Anschluss Mitte", 23], ["dp", "Betätigungsplatte Mitte", 100]],
+  waschtisch:    [["ok", "Oberkante Waschtisch", 85], ["zl", "Eckventile", 55], ["aw", "Abwasser-Anschluss", 55], ["sp", "Spiegel Unterkante", 115]],
+  dusche:        [["arm", "Armatur Mitte", 110], ["kb", "Kopfbrause Unterkante", 210]],
+  wanne:         [["ok", "Oberkante Wanne", 58], ["arm", "Wannenarmatur Mitte", 75]],
+  heizkoerper:   [["uk", "Unterkante", 20], ["h", "Bauhöhe", 120]],
+  waschmaschine: [["zl", "Wasserzulauf", 90], ["aw", "Ablauf (Siphon)", 50]],
+  vorwand:       [["h", "Höhe Vorwand", 114]],
+};
+const mass = (o, k) => {
+  const def = (MASSE[o.typ] || []).find(x => x[0] === k);
+  const v = o.mass && o.mass[k] != null && o.mass[k] !== "" ? Number(o.mass[k]) : (k === "h" && o.typ === "vorwand" && o.opt.hoch === "raum" ? 999 : def ? def[2] : 0);
+  return v / 100;
+};
 
 /* Gestaltung für die Kundenansicht */
 const WANDFLIESEN = {
@@ -289,8 +304,8 @@ function leitungen(plan) {
     const weg = kurz(hit.s, sStrang);
     const wandP = punktAufUmfang(U, hit.s, ABST);
     const medien = o.typ === "wc" ? ["kw", "aw100"] : o.typ === "waschmaschine" ? ["kw", "aw50"] : ["kw", "ww", "aw50"];
-    const armH = { wc: 0.80, waschtisch: 0.55, dusche: 1.05, wanne: 0.70, waschmaschine: 0.90 }[o.typ];
-    const awH = { wc: 0.23, waschtisch: 0.50, waschmaschine: 0.50 }[o.typ];
+    const armH = { wc: 0.80, waschtisch: mass(o, "zl"), dusche: mass(o, "arm") - 0.05, wanne: mass(o, "arm") - 0.05, waschmaschine: mass(o, "zl") }[o.typ];
+    const awH = { wc: mass(o, "aw"), waschtisch: mass(o, "aw"), waschmaschine: mass(o, "aw") }[o.typ];
     medien.forEach(m => laeufe[m].push(weg));
     // Steigleitungen am Objekt
     const fall = H_AW + GEF * weg.len;
@@ -582,7 +597,7 @@ function baueSzene(plan, ansicht) {
       s.quad(c[0], c[1], c[2], c[3], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
     }
     if (o.typ === "vorwand") {
-      const h = o.opt.hoch === "raum" ? Math.min(r.hoehe, deckeBei(r, W, o.x, o.y)) - 0.002 : 1.14;
+      const h = Math.min(mass(o, "h"), deckeBei(r, W, o.x, o.y) - 0.002);
       const vm = inst ? M({ color: hex("#c9d3e6"), mode: 0, alpha: 0.35, transparent: true, spec: 0 }) : (h > fliesH ? putzM : wandM);
       if (inst) {
         box(vm, T, -hw, 0, 0, hw, h, d);
@@ -602,22 +617,25 @@ function baueSzene(plan, ansicht) {
         void mm;
       }
     } else if (o.typ === "wc") {
-      if (!inst) { box(keramik, T, -0.15, 0.25, 0, 0.15, 0.40, 0.12); }
-      blob(keramik, T, 0, 0.32, 0.30, 0.175, 0.10, 0.24, 0.45, 0.75);
-      blob(weiss, T, 0, 0.425, 0.30, 0.18, 0.012, 0.245, 0.2, 0.75);
-      if (vorwandHinter(plan, o)) box(inst ? dunkel : weiss, T, -0.12, 0.92, -0.004, 0.12, 1.08, 0.004);
+      const dy = mass(o, "ok") - 0.40, dp = mass(o, "dp");
+      if (!inst) { box(keramik, T, -0.15, 0.25 + dy, 0, 0.15, 0.40 + dy, 0.12); }
+      blob(keramik, T, 0, 0.32 + dy, 0.30, 0.175, 0.10, 0.24, 0.45, 0.75);
+      blob(weiss, T, 0, 0.425 + dy, 0.30, 0.18, 0.012, 0.245, 0.2, 0.75);
+      if (vorwandHinter(plan, o)) box(inst ? dunkel : weiss, T, -0.12, dp - 0.08, -0.004, 0.12, dp + 0.08, 0.004);
     } else if (o.typ === "waschtisch") {
-      if (o.opt.unterschrank !== false) box(holz, T, -hw + 0.01, 0.40, 0.0, hw - 0.01, 0.80, d - 0.03);
-      blob(keramik, T, 0, 0.835, d / 2, hw, 0.045, d / 2, 0.25, 0.35);
-      blob(M({ color: hex("#e8edf0"), mode: 0, alpha: 1, spec: 0.5, cull: true }), T, 0, 0.872, d / 2 + 0.03, hw - 0.07, 0.006, d / 2 - 0.10, 0.3, 0.5);
-      rohr(chrom, T(0, 0.88, 0.07), T(0, 1.02, 0.07), 0.018);
-      rohr(chrom, T(0, 1.01, 0.07), T(0, 1.01, 0.19), 0.011);
-      rohr(chrom, T(0.0, 1.04, 0.05), T(0.0, 1.04, 0.10), 0.006);
+      const dy = mass(o, "ok") - 0.85;
+      if (o.opt.unterschrank !== false) box(holz, T, -hw + 0.01, 0.40 + dy, 0.0, hw - 0.01, 0.80 + dy, d - 0.03);
+      blob(keramik, T, 0, 0.835 + dy, d / 2, hw, 0.045, d / 2, 0.25, 0.35);
+      blob(M({ color: hex("#e8edf0"), mode: 0, alpha: 1, spec: 0.5, cull: true }), T, 0, 0.872 + dy, d / 2 + 0.03, hw - 0.07, 0.006, d / 2 - 0.10, 0.3, 0.5);
+      rohr(chrom, T(0, 0.88 + dy, 0.07), T(0, 1.02 + dy, 0.07), 0.018);
+      rohr(chrom, T(0, 1.01 + dy, 0.07), T(0, 1.01 + dy, 0.19), 0.011);
+      rohr(chrom, T(0.0, 1.04 + dy, 0.05), T(0.0, 1.04 + dy, 0.10), 0.006);
       if (o.opt.spiegel !== false) {
         // einseitig: von hinten (ausgeblendete Wand) unsichtbar
         const sp = M({ color: hex("#c3d0d8"), mode: 3, alpha: 1, spec: 0.9, cull: true });
-        sp.quad(T(-hw, 1.15, 0.015), T(hw, 1.15, 0.015), T(hw, 1.90, 0.015), T(-hw, 1.90, 0.015), T.dir(0, 0, 1));
-        if (!inst) { const led = M({ color: [1.25, 1.2, 1.05], mode: 0, alpha: 1, spec: 0, cull: true }); led.quad(T(-hw + 0.05, 1.925, 0.02), T(hw - 0.05, 1.925, 0.02), T(hw - 0.05, 1.94, 0.02), T(-hw + 0.05, 1.94, 0.02), T.dir(0, 0, 1)); }
+        const su = mass(o, "sp"), so = su + 0.75;
+        sp.quad(T(-hw, su, 0.015), T(hw, su, 0.015), T(hw, so, 0.015), T(-hw, so, 0.015), T.dir(0, 0, 1));
+        if (!inst) { const led = M({ color: [1.25, 1.2, 1.05], mode: 0, alpha: 1, spec: 0, cull: true }); led.quad(T(-hw + 0.05, so + 0.025, 0.02), T(hw - 0.05, so + 0.025, 0.02), T(hw - 0.05, so + 0.04, 0.02), T(-hw + 0.05, so + 0.04, 0.02), T.dir(0, 0, 1)); }
       }
     } else if (o.typ === "dusche") {
       const bg = o.opt.bodengleich !== false, th = bg ? 0.006 : 0.05;
@@ -630,19 +648,22 @@ function baueSzene(plan, ansicht) {
       rohr(chrom, T(hw - gl, 2.0, d), T(hw, 2.0, d), 0.007);
       rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
       // Armatur, Regenbrause
-      box(chrom, T, -0.08, 1.00, 0.0, 0.08, 1.10, 0.03);
-      const kp = T(0, 0, 0.36), kh = Math.min(2.05, deckeBei(r, W, kp[0], kp[2]) - 0.12);
+      const am = mass(o, "arm");
+      box(chrom, T, -0.08, am - 0.05, 0.0, 0.08, am + 0.05, 0.03);
+      const kp = T(0, 0, 0.36), kh = Math.min(mass(o, "kb") + 0.02, deckeBei(r, W, kp[0], kp[2]) - 0.12);
       rohr(chrom, T(0, kh, 0.0), T(0, kh, 0.32), 0.009);
       blob(chrom, T, 0, kh - 0.01, 0.36, 0.13, 0.008, 0.13, 0.3, 0.3);
       if (!bg) box(keramik, T, -hw, 0, d - 0.01, hw, 0.05, d);
     } else if (o.typ === "wanne") {
-      box(keramik, T, -hw, 0, 0, hw, 0.56, d);
-      blob(M({ color: hex("#e3ebf0"), mode: 0, alpha: 1, spec: 0.45, cull: true }), T, 0, 0.562, d / 2, hw - 0.09, 0.004, d / 2 - 0.08, 0.35, 0.35);
-      rohr(chrom, T(0, 0.72, 0.0), T(0, 0.72, 0.16), 0.014);
-      box(chrom, T, -0.07, 0.78, 0.0, 0.07, 0.84, 0.025);
+      const wo = mass(o, "ok"), wa = mass(o, "arm");
+      box(keramik, T, -hw, 0, 0, hw, wo - 0.02, d);
+      blob(M({ color: hex("#e3ebf0"), mode: 0, alpha: 1, spec: 0.45, cull: true }), T, 0, wo - 0.018, d / 2, hw - 0.09, 0.004, d / 2 - 0.08, 0.35, 0.35);
+      rohr(chrom, T(0, wa - 0.03, 0.0), T(0, wa - 0.03, 0.16), 0.014);
+      box(chrom, T, -0.07, wa + 0.03, 0.0, 0.07, wa + 0.09, 0.025);
     } else if (o.typ === "heizkoerper") {
-      [-hw + 0.03, hw - 0.03].forEach(x => rohr(weiss, T(x, 0.20, 0.05), T(x, 1.40, 0.05), 0.016));
-      for (let y = 0.24; y < 1.38; y += 0.06) rohr(weiss, T(-hw + 0.03, y, 0.05), T(hw - 0.03, y, 0.05), 0.009);
+      const hu = mass(o, "uk"), ho = hu + mass(o, "h");
+      [-hw + 0.03, hw - 0.03].forEach(x => rohr(weiss, T(x, hu, 0.05), T(x, ho, 0.05), 0.016));
+      for (let y = hu + 0.04; y < ho - 0.02; y += 0.06) rohr(weiss, T(-hw + 0.03, y, 0.05), T(hw - 0.03, y, 0.05), 0.009);
     } else if (o.typ === "waschmaschine") {
       box(weiss, T, -hw + 0.01, 0, 0.0, hw - 0.01, 0.85, d - 0.02);
       blob(dunkel, T, 0, 0.45, d - 0.02, 0.16, 0.16, 0.012, 1, 1);
@@ -772,14 +793,15 @@ async function lade(projekt) {
     if (!error && data && data.daten) return normalisiere(data.daten);
   } catch (_) { /* Tabelle fehlt o. ä. */ }
   try { const l = localStorage.getItem("badplan_" + projekt.id); if (l) return normalisiere(JSON.parse(l)); } catch (_) { }
-  return standardPlan();
+  return normalisiere(standardPlan());
 }
 function normalisiere(p) {
   const s = standardPlan();
   p.raum = { ...s.raum, ...(p.raum || {}) };
   p.gestaltung = { ...s.gestaltung, ...(p.gestaltung || {}) };
   p.strang = p.strang || s.strang; p.objekte = p.objekte || []; p.stufe = p.stufe || "komfort";
-  p.objekte.forEach(o => { o.opt = o.opt || {}; });
+  p.objekte.forEach(o => { o.opt = o.opt || {}; o.mass = o.mass || {}; });
+  p.notizen = { boden: "", fliese: "", strang: "", text: "", ...(p.notizen || {}) };
   return p;
 }
 
@@ -990,6 +1012,128 @@ function kosten() {
   return { pos, mat, fehlt, pauschale: Number(e.pauschale_eur || 0), von: basis * (1 - sp), bis: basis * (1 + sp), e };
 }
 
+/* ---------- Maßzeichnungen ---------- */
+const PRODUKTKAT = { wc: ["wc"], waschtisch: ["waschtisch", "waschtischarmatur", "spiegel"], dusche: ["duschwanne", "duscharmatur"], wanne: ["badewanne", "wannenarmatur"] };
+function zeichnungTeile(o) {
+  const w = o.w, d = o.d, hw = w / 2, m = k => mass(o, k);
+  const F = [], S = [], P = [], H = [];   // Ansicht, Seite, Anschlüsse, Höhenmaße
+  if (o.typ === "wc") {
+    F.push({ x0: -0.18, x1: 0.18, y0: m("ok") - 0.33, y1: m("ok"), r: 0.07 }, { x0: -0.18, x1: 0.18, y0: m("ok"), y1: m("ok") + 0.02 }, { x0: -0.12, x1: 0.12, y0: m("dp") - 0.08, y1: m("dp") + 0.08, fein: 1 });
+    S.push({ x0: 0, x1: d, y0: m("ok") - 0.33, y1: m("ok"), r: 0.07 }, { x0: 0, x1: d, y0: m("ok"), y1: m("ok") + 0.02 });
+    P.push({ x: 0, y: m("aw"), t: "aw100" });
+    H.push(["ok", m("ok")], ["aw", m("aw")], ["dp", m("dp")]);
+  } else if (o.typ === "waschtisch") {
+    F.push({ x0: -hw, x1: hw, y0: m("ok") - 0.12, y1: m("ok"), r: 0.02 }, { x0: -0.02, x1: 0.02, y0: m("ok"), y1: m("ok") + 0.16, fein: 1 });
+    S.push({ x0: 0, x1: d, y0: m("ok") - 0.12, y1: m("ok"), r: 0.02 }, { x0: 0.05, x1: 0.09, y0: m("ok"), y1: m("ok") + 0.16, fein: 1 });
+    if (o.opt.unterschrank !== false) { F.push({ x0: -hw + 0.01, x1: hw - 0.01, y0: m("ok") - 0.52, y1: m("ok") - 0.12, fein: 1 }); S.push({ x0: 0, x1: d - 0.03, y0: m("ok") - 0.52, y1: m("ok") - 0.12, fein: 1 }); }
+    if (o.opt.spiegel !== false) { F.push({ x0: -hw, x1: hw, y0: m("sp"), y1: m("sp") + 0.75, fein: 1 }); S.push({ x0: 0, x1: 0.03, y0: m("sp"), y1: m("sp") + 0.75, fein: 1 }); H.push(["sp", m("sp")]); }
+    P.push({ x: -0.07, y: m("zl"), t: "kw" }, { x: 0.07, y: m("zl"), t: "ww" }, { x: 0, y: m("aw"), t: "aw50" });
+    H.push(["ok", m("ok")], ["zl", m("zl")], ["aw", m("aw")]);
+  } else if (o.typ === "dusche") {
+    const th = o.opt.bodengleich !== false ? 0.01 : 0.05;
+    F.push({ x0: -hw, x1: hw, y0: 0, y1: th }, { x0: -0.08, x1: 0.08, y0: m("arm") - 0.05, y1: m("arm") + 0.05, fein: 1 }, { x0: -0.13, x1: 0.13, y0: m("kb"), y1: m("kb") + 0.02, fein: 1 });
+    S.push({ x0: 0, x1: d, y0: 0, y1: th }, { x0: 0, x1: 0.36, y0: m("kb") + 0.04, y1: m("kb") + 0.06, fein: 1 }, { x0: 0.23, x1: 0.49, y0: m("kb"), y1: m("kb") + 0.02, fein: 1 }, { x0: d - 0.01, x1: d, y0: th, y1: 2.0, fein: 1 });
+    P.push({ x: -0.03, y: m("arm"), t: "kw" }, { x: 0.03, y: m("arm"), t: "ww" }, { x: 0, y: 0, t: "aw50", boden: true });
+    H.push(["arm", m("arm")], ["kb", m("kb")]);
+  } else if (o.typ === "wanne") {
+    F.push({ x0: -hw, x1: hw, y0: 0, y1: m("ok") }, { x0: -0.07, x1: 0.07, y0: m("arm") + 0.03, y1: m("arm") + 0.09, fein: 1 });
+    S.push({ x0: 0, x1: d, y0: 0, y1: m("ok") });
+    P.push({ x: -0.03, y: m("arm"), t: "kw" }, { x: 0.03, y: m("arm"), t: "ww" }, { x: -hw + 0.25, y: 0.03, t: "aw50" });
+    H.push(["ok", m("ok")], ["arm", m("arm")]);
+  } else if (o.typ === "heizkoerper") {
+    F.push({ x0: -hw, x1: hw, y0: m("uk"), y1: m("uk") + m("h") });
+    S.push({ x0: 0.02, x1: d, y0: m("uk"), y1: m("uk") + m("h") });
+    H.push(["uk", m("uk")], ["oben", m("uk") + m("h")]);
+  } else if (o.typ === "waschmaschine") {
+    F.push({ x0: -hw, x1: hw, y0: 0, y1: 0.85 }); S.push({ x0: 0.05, x1: d, y0: 0, y1: 0.85 });
+    P.push({ x: hw - 0.08, y: m("zl"), t: "kw" }, { x: hw - 0.16, y: m("aw"), t: "aw50" });
+    H.push(["zl", m("zl")], ["aw", m("aw")]);
+  } else if (o.typ === "vorwand") {
+    const h = Math.min(m("h"), plan.raum.hoehe);
+    F.push({ x0: -hw, x1: hw, y0: 0, y1: h }); S.push({ x0: 0, x1: d, y0: 0, y1: h }); H.push(["h", h]);
+  }
+  return { F, S, P, H };
+}
+function svgAnsicht(teile, breite, punkte, hoehen, titel, achs, ymaxFest) {
+  const ymax = ymaxFest;
+  const xmin = Math.min(...teile.map(t => t.x0), 0) - 0.05, xmax = Math.max(...teile.map(t => t.x1), 0) + 0.05;
+  const f = ymax * 0.045, sw = ymax * 0.004, sp = f * 1.5;          // Schrift und Linien relativ zur Höhe
+  const L = 0.06 + hoehen.length * sp + f, R = 0.08, B = f * 3.2, T = f * 1.8;
+  const vx = xmin - L, vw = xmax - xmin + L + R, vy = -ymax - T, vh = ymax + T + B;
+  const Y = y => -y;
+  let s = `<svg viewBox="${r2(vx)} ${r2(vy)} ${r2(vw)} ${r2(vh)}" class="p3mz" style="flex:${r2(vw)} 1 0" role="img" aria-label="${esc(titel)}">`;
+  s += `<text x="${r2(vx + f * 0.4)}" y="${r2(vy + f * 1.2)}" font-size="${f}" fill="#5d6a88" font-family="sans-serif" font-weight="700">${esc(titel)}</text>`;
+  // Boden und Wand
+  s += `<line x1="${r2(xmin - 0.05)}" y1="0" x2="${r2(xmax)}" y2="0" stroke="#2f3f73" stroke-width="${sw * 2}"/>`;
+  s += `<text x="${r2(xmax)}" y="${r2(f * 1.1)}" font-size="${f * 0.8}" fill="#5d6a88" font-family="sans-serif" text-anchor="end">OKFF</text>`;
+  if (breite == null) s += `<line x1="0" y1="${r2(Y(ymax))}" x2="0" y2="0" stroke="#2f3f73" stroke-width="${sw * 2}"/>`;
+  teile.forEach(t => s += `<rect x="${r2(t.x0)}" y="${r2(Y(t.y1))}" width="${r2(t.x1 - t.x0)}" height="${r2(Math.max(0.004, t.y1 - t.y0))}" rx="${t.r || 0}" fill="${t.fein ? "none" : "#f4f7fc"}" stroke="#2f3f73" stroke-width="${t.fein ? sw * 0.8 : sw * 1.4}"/>`);
+  // Anschlüsse
+  punkte.forEach(q => { const c = MEDIEN[q.t].farbe; s += `<circle cx="${r2(q.x)}" cy="${r2(Y(q.y))}" r="${q.t.startsWith("aw") ? 0.03 : 0.018}" fill="#fff" stroke="${c}" stroke-width="${sw * 1.6}"/>`; });
+  // Höhenmaße links, gestaffelt
+  const hs = [...hoehen].sort((a, b) => a[1] - b[1]);
+  hs.forEach(([k, h], i) => {
+    const x = xmin - 0.05 - (i + 0.5) * sp;
+    s += `<line x1="${r2(x)}" y1="0" x2="${r2(x)}" y2="${r2(Y(h))}" stroke="#c2392b" stroke-width="${sw * 0.8}"/>`;
+    s += `<line x1="${r2(x - 0.02)}" y1="${r2(Y(h))}" x2="${r2(xmin)}" y2="${r2(Y(h))}" stroke="#c2392b" stroke-width="${sw * 0.6}" stroke-dasharray="0.015 0.01"/>`;
+    s += `<text x="${r2(x - 0.012)}" y="${r2(Y(h / 2))}" font-size="${f * 0.85}" fill="#c2392b" font-family="sans-serif" font-weight="700" text-anchor="middle" transform="rotate(-90 ${r2(x - 0.012)} ${r2(Y(h / 2))})">${Math.round(h * 100)}</text>`;
+  });
+  // Breite bzw. Ausladung unten
+  const b0 = breite != null ? -breite / 2 : 0, b1 = breite != null ? breite / 2 : achs;
+  if (b1 != null) {
+    const yb = f * 1.9;
+    s += `<line x1="${r2(b0)}" y1="${yb}" x2="${r2(b1)}" y2="${yb}" stroke="#2f3f73" stroke-width="${sw * 0.8}"/>`;
+    [b0, b1].forEach(x => s += `<line x1="${r2(x)}" y1="${r2(yb - f * 0.4)}" x2="${r2(x)}" y2="${r2(yb + f * 0.4)}" stroke="#2f3f73" stroke-width="${sw * 0.8}"/>`);
+    s += `<text x="${r2((b0 + b1) / 2)}" y="${r2(yb + f * 1.1)}" font-size="${f * 0.85}" fill="#2f3f73" font-family="sans-serif" text-anchor="middle">${Math.round((b1 - b0) * 100)}</text>`;
+  }
+  s += `</svg>`;
+  return s;
+}
+function massZeichnungen() {
+  const reihen = plan.objekte.map(o => {
+    const t = TYPEN[o.typ], z = zeichnungTeile(o), am = achsmasse(plan, o);
+    const ym = Math.max(1.2, ...z.F.map(t => t.y1), ...z.S.map(t => t.y1), ...z.H.map(h => h[1])) + 0.1;
+    const front = svgAnsicht(z.F, o.w, z.P, z.H, "Ansicht", null, ym);
+    const seite = svgAnsicht(z.S, null, z.P.filter(q => !q.boden).map(q => ({ ...q, x: 0.0 })), z.H, "Seitenansicht", o.d, ym);
+    const kats = PRODUKTKAT[o.typ] || [];
+    const prods = kats.map(k => ctx.produkte.find(p => p.stufe === plan.stufe && p.kategorie === k)).filter(Boolean);
+    const links = prods.map(p => {
+      const name = esc(p.bezeichnung);
+      if (p.datenblatt_pfad) return `<li><a href="#" data-dbpfad="${esc(p.datenblatt_pfad)}" target="_blank" rel="noopener">${name}: Herstellerzeichnung öffnen</a></li>`;
+      if (p.datenblatt_url) return `<li><a href="${esc(p.datenblatt_url)}" target="_blank" rel="noopener">${name}: Herstellerzeichnung öffnen</a></li>`;
+      return `<li>${name}: <span class="fehlt">keine Herstellerzeichnung hinterlegt</span></li>`;
+    }).join("");
+    const legende = z.P.length ? `<p class="leise" style="margin:0">${[...new Set(z.P.map(q => q.t))].map(m => `<i class="p3dot" style="background:${MEDIEN[m].farbe}"></i>${MEDIEN[m].name}`).join(" &nbsp; ")}</p>` : "";
+    return `<div class="karte stapel p3mzkarte">
+      <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3><span class="leise">${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} cm${isFinite(am.links) && o.typ !== "vorwand" ? ` · Achse ${Math.round(am.links * 100)} / ${Math.round(am.rechts * 100)} cm von den Seitenwänden` : ""}</span></div>
+      <div class="p3mzpaar">${front}${seite}</div>
+      ${legende}
+      ${prods.length ? `<ul class="p3dbl">${links}</ul>` : ""}
+    </div>`;
+  }).join("");
+  return `<section class="karte stapel">
+    <div class="zeile" style="justify-content:space-between"><h2>Maßzeichnungen</h2><span class="leise">Maße in cm über OKFF</span></div>
+    <p class="leise" style="margin:0">Automatisch aus dem Plan und den Montagemaßen unter „Notizen &amp; Maße“. Für Bohr- und Anschlussmaße gelten die Herstellerzeichnungen der angebotenen Produkte (Stufe ${esc(ctx.einst[plan.stufe]?.bezeichnung || plan.stufe)}).</p>
+    <div class="p3mzraster">${reihen || '<p class="leise">Noch keine Objekte im Plan.</p>'}</div>
+  </section>`;
+}
+function notizenPanel() {
+  const n = plan.notizen;
+  const feld = (id, label, val, ph) => `<label class="feld" for="${id}" style="flex:1 1 150px">${label}<input type="text" id="${id}" data-notiz="${id.slice(4)}" value="${esc(val)}" placeholder="${esc(ph)}"></label>`;
+  const objekte = plan.objekte.filter(o => MASSE[o.typ]).map(o => `
+    <fieldset class="p3nf"><legend>${esc(TYPEN[o.typ].name)}</legend>
+      <div class="zeile">${MASSE[o.typ].map(([k, label, def]) => {
+        const d = o.typ === "vorwand" && k === "h" && o.opt.hoch === "raum" ? "raumhoch" : def;
+        return `<label class="feld" for="m_${o.id}_${k}" style="flex:1 1 120px">${label} (cm)<input type="number" inputmode="numeric" id="m_${o.id}_${k}" data-mobj="${o.id}" data-mk="${k}" value="${(o.mass || {})[k] ?? ""}" placeholder="${d}"></label>`;
+      }).join("")}</div>
+    </fieldset>`).join("");
+  return `<h2 style="margin-top:6px">Notizen &amp; Maße</h2>
+    <p class="leise" style="margin:0">Höhen in cm über Oberkante Fertigfußboden. Leere Felder nutzen den grauen Vorschlagswert. Änderungen wirken direkt auf 3D-Ansicht, Leitungen und Maßzeichnungen.</p>
+    <div class="zeile">${feld("p3n_boden", "Fußbodenaufbau", n.boden, "z. B. 8 cm Estrich + Fliese")}${feld("p3n_fliese", "Fliese inkl. Kleber", n.fliese, "z. B. 15 mm")}${feld("p3n_strang", "Strang / Fallleitung", n.strang, "z. B. DN 100 HT, Gusseisen alt")}</div>
+    ${objekte}
+    <label class="feld" for="p3ntext">Notizen<textarea id="p3ntext" rows="4" placeholder="z. B. Wasserzähler im Keller, Absperrung Küche, Fliesen bauseits, Heizkörper bleibt …">${esc(n.text)}</textarea></label>`;
+}
+
 /* ---------- Seitenaufbau ---------- */
 function html() {
   const r = plan.raum, W = waende(r), g = plan.gestaltung;
@@ -1044,7 +1188,8 @@ function html() {
         </div>
       </details>
     </section>
-  </div>`;
+  </div>
+  ${inst ? massZeichnungen() : ""}`;
 }
 function legende() {
   return `<div class="zeile p3legende">${Object.values(MEDIEN).map(m => `<span><i style="background:${m.farbe}"></i>${m.name}</span>`).join("")}<span><i style="background:#6b7280"></i>Strang</span></div>`;
@@ -1075,7 +1220,8 @@ function installateurPanel() {
     <dl class="summe">${["kw", "ww", "aw50", "aw100"].map(zeile).join("") || "<dt>Keine Entnahmestellen im Plan</dt><dd></dd>"}</dl>
     <p class="leise" style="margin:0">Richtwerte ohne Formteile und Verschnitt. Trinkwasser waagerecht in 30 / 36 cm Höhe in der Vorwand, Abwasser mit 2 % Gefälle zum Strang.</p>
     ${n.anzahl ? `<div class="hinweis">Gefälle: Der entfernteste Abwasseranschluss liegt <b>${fmtCm(n.maxFall)}</b> über Rohsohle am Strang. Strang in Wand ${WAND(clamp(plan.strang.wand, 0, W.length - 1))}, ${fmtM(plan.strang.pos)} vom Wandanfang.</div>` : ""}
-    ${h.length ? h.map(x => `<div class="fehler">${esc(x)}</div>`).join("") : `<p class="leise" style="margin:0">Keine Kollisionen gefunden.</p>`}`;
+    ${h.length ? h.map(x => `<div class="fehler">${esc(x)}</div>`).join("") : `<p class="leise" style="margin:0">Keine Kollisionen gefunden.</p>`}
+    ${notizenPanel()}`;
 }
 function panel() {
   const o = plan.objekte.find(x => x.id === auswahl);
@@ -1163,7 +1309,7 @@ function bindeFormular() {
   document.querySelectorAll("[data-neu]").forEach(b => b.onclick = () => {
     const typ = b.dataset.neu, t = TYPEN[typ], poly = polygon(r);
     const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
-    const o = { id: uid(), typ, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, rot: 0, w: t.w, d: t.d, opt: typ === "vorwand" ? { hoch: "halb" } : typ === "dusche" ? { bodengleich: true } : typ === "waschtisch" ? { unterschrank: true, spiegel: true } : {} };
+    const o = { mass: {}, id: uid(), typ, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, rot: 0, w: t.w, d: t.d, opt: typ === "vorwand" ? { hoch: "halb" } : typ === "dusche" ? { bodengleich: true } : typ === "waschtisch" ? { unterschrank: true, spiegel: true } : {} };
     plan.objekte.push(o); platziere(plan, o);
     if (typ === "wc" && !vorwandHinter(plan, o)) {
       // Vorwand automatisch dahinter setzen
@@ -1175,6 +1321,16 @@ function bindeFormular() {
       void u;
     }
     auswahl = o.id; aktualisiere({ nur2d: true, panel: true });
+  });
+  document.querySelectorAll("[data-notiz]").forEach(i => i.onchange = () => { plan.notizen[i.dataset.notiz] = i.value; speichere(); });
+  if ($("p3ntext")) $("p3ntext").onchange = e => { plan.notizen.text = e.target.value; speichere(); };
+  document.querySelectorAll("[data-mobj]").forEach(i => i.onchange = () => {
+    const o = plan.objekte.find(x => x.id === i.dataset.mobj); if (!o) return;
+    const v = i.value.trim(); if (v === "") delete o.mass[i.dataset.mk]; else o.mass[i.dataset.mk] = clamp(Number(v), 0, 400);
+    aktualisiere();
+  });
+  document.querySelectorAll("[data-dbpfad]").forEach(async a => {
+    try { const { data } = await ctx.sb.storage.from("bad-datenblaetter").createSignedUrl(a.dataset.dbpfad, 3600 * 6); if (data?.signedUrl) a.href = data.signedUrl; } catch (_) { }
   });
   document.querySelectorAll("[data-p3stufe]").forEach(b => b.onclick = () => { plan.stufe = b.dataset.p3stufe; aktualisiere(); });
   const g = plan.gestaltung;
