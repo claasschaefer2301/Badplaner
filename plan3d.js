@@ -271,7 +271,21 @@ function feldSeite(o, sg, breite = 0.9, tiefe = 0.7) {
 function feldFrei(plan, feld, ausser) {
   const poly = polygon(plan.raum);
   const drin = ecken(feld).every(([x, y]) => innen(poly, x + (x < plan.raum.laenge / 2 ? 0.01 : -0.01), y + (y < plan.raum.breite / 2 ? 0.01 : -0.01)));
-  const hindernis = plan.objekte.find(p => p !== ausser && !(p.typ === "dusche" && p.opt.bodengleich !== false) && p.typ !== "heizkoerper" && ueberlappen(feld, p));
+  const teile = [];
+  plan.objekte.forEach(p => {
+    if (p === ausser || (p.typ === "dusche" && p.opt.bodengleich !== false) || p.typ === "heizkoerper") return;
+    const dg = p.typ === "innenwand" ? (p.opt.durchgang || 0) : 0;
+    if (dg > 0.2) {
+      // Innenwand mit Durchgang: nur die festen Wandstücke sind Hindernis
+      const { u } = achsen(p), dp = clamp(p.opt.dpos ?? (p.w - dg) / 2, 0, Math.max(0, p.w - dg));
+      [[-p.w / 2, -p.w / 2 + dp], [-p.w / 2 + dp + dg, p.w / 2]].forEach(([a0, a1]) => {
+        if (a1 - a0 < 0.01) return;
+        const m = (a0 + a1) / 2;
+        teile.push({ ...p, x: p.x + u[0] * m, y: p.y + u[1] * m, w: a1 - a0, _echt: p });
+      });
+    } else teile.push(p);
+  });
+  const h = teile.find(p => ueberlappen(feld, p)), hindernis = h && (h._echt || h);
   return { drin, hindernis };
 }
 function barrierePruefung(plan) {
