@@ -258,10 +258,11 @@ function hinweise(plan) {
   return out;
 }
 /* Barrierefreiheit nach DIN 18040-2 (rollstuhlgerecht „R“) – vereinfachte Prüfung */
-function feldVor(o, tiefe = 1.5, breite = 1.5) {
-  const { f } = achsen(o), m = o.x + f[0] * (o.d / 2 + tiefe / 2), n = o.y + f[1] * (o.d / 2 + tiefe / 2);
+function feldVor(o, tiefe = 1.5, breite = 1.5, versatz = 0) {
+  const { f, u } = achsen(o), m = o.x + f[0] * (o.d / 2 + tiefe / 2) + u[0] * versatz, n = o.y + f[1] * (o.d / 2 + tiefe / 2) + u[1] * versatz;
   return { x: m, y: n, rot: o.rot, w: breite, d: tiefe };
 }
+function bfStufe(plan) { return plan.barrierefrei === "B" ? "B" : plan.barrierefrei ? "R" : null; }
 function feldSeite(o, sg, breite = 0.9, tiefe = 0.7) {
   const { u, b } = achsen(o), rm = rueckMitte(o);
   const off = o.w / 2 + breite / 2;
@@ -276,16 +277,27 @@ function feldFrei(plan, feld, ausser) {
 function barrierePruefung(plan) {
   const ok = [], fehlt = [], felder = [];
   const r = plan.raum, wc = plan.objekte.filter(o => o.typ === "wc"), wt = plan.objekte.filter(o => o.typ === "waschtisch"), du = plan.objekte.filter(o => o.typ === "dusche");
+  const R = bfStufe(plan) === "R", bf = R ? 1.5 : 1.2, bfT = R ? "150 × 150" : "120 × 120", tb = R ? 0.9 : 0.8;
   const tueren = r.tueren || [];
   if (!tueren.length) fehlt.push("Keine Tür eingetragen.");
-  tueren.forEach((t, i) => (t.breite >= 0.9 ? ok : fehlt).push(`Tür ${i + 1}: lichte Breite ${fmtCm(t.breite)} (mind. 90 cm, nach außen aufschlagend oder Schiebetür).`));
+  tueren.forEach((t, i) => (t.breite >= tb - 0.001 ? ok : fehlt).push(`Tür ${i + 1}: lichte Breite ${fmtCm(t.breite)} (mind. ${fmtCm(tb)}, nach außen aufschlagend oder Schiebetür).`));
   const pruefeFeld = (o, name) => {
-    const f = feldVor(o), e = feldFrei(plan, f, o); felder.push({ ...f, gut: e.drin && !e.hindernis });
-    if (e.drin && !e.hindernis) ok.push(`Bewegungsfläche 150 × 150 cm vor ${name} frei.`);
-    else fehlt.push(`Bewegungsfläche 150 × 150 cm vor ${name} ${!e.drin ? "passt nicht in den Raum" : "wird von " + TYPEN[e.hindernis.typ].name + " eingeschränkt"}.`);
+    // Fläche darf seitlich versetzt liegen, solange das Objekt davor bleibt
+    const spiel = Math.max(0, (bf - o.w) / 2);
+    let best = null;
+    suche: for (let v = 0; v <= spiel + 1e-9; v += 0.05) for (const sg of v ? [-1, 1] : [1]) {
+      const f = feldVor(o, bf, bf, sg * v), e = feldFrei(plan, f, o);
+      if (e.drin && !e.hindernis) { best = { f, e }; break suche; }
+      if (!best) best = { f, e };
+    }
+    const { f, e } = best, gut = e.drin && !e.hindernis;
+    felder.push({ ...f, gut, txt: bfT });
+    if (gut) ok.push(`Bewegungsfläche ${bfT} cm vor ${name} frei.`);
+    else fehlt.push(`Bewegungsfläche ${bfT} cm vor ${name} ${!e.drin ? "passt nicht in den Raum" : "wird von " + TYPEN[e.hindernis.typ].name + " eingeschränkt"}.`);
   };
   wc.forEach(o => {
     pruefeFeld(o, "dem WC");
+    if (!R) { const h = Math.round(mass(o, "ok") * 100); (h >= 46 && h <= 48 ? ok : fehlt).push(`WC-Sitzhöhe ${h} cm (empfohlen 46–48 cm inkl. Sitz), Stützgriffe vorsehen.`); return; }
     const seiten = [-1, 1].map(sg => { const f = feldSeite(o, sg), e = feldFrei(plan, f, o); return { f, gut: e.drin && !e.hindernis }; });
     seiten.forEach(x => felder.push({ ...x.f, gut: x.gut, seite: true }));
     const n = seiten.filter(x => x.gut).length;
@@ -300,17 +312,17 @@ function barrierePruefung(plan) {
     if (o.opt.unterschrank !== false) fehlt.push("Waschtisch mit Unterschrank: für Unterfahrbarkeit ohne Unterschrank planen.");
   });
   du.forEach(o => {
-    const bg = o.opt.bodengleich !== false, gr = Math.min(o.w, o.d) >= 1.495;
-    (bg && gr ? ok : fehlt).push(`Dusche ${fmtCm(o.w)} × ${fmtCm(o.d)}${bg ? ", bodengleich" : ", nicht bodengleich"} (mind. 150 × 150 cm bodengleich, Klappsitz 46–48 cm, Stützgriffe).`);
+    const bg = o.opt.bodengleich !== false, gr = Math.min(o.w, o.d) >= bf - 0.005;
+    (bg && gr ? ok : fehlt).push(`Dusche ${fmtCm(o.w)} × ${fmtCm(o.d)}${bg ? ", bodengleich" : ", nicht bodengleich"} (mind. ${bfT} cm bodengleich, Klappsitz 46–48 cm, Stützgriffe).`);
   });
-  if (!du.length) fehlt.push("Keine Dusche: bodengleiche Dusche 150 × 150 cm vorsehen.");
+  if (!du.length) fehlt.push(`Keine Dusche: bodengleiche Dusche ${bfT} cm vorsehen.`);
   return { ok, fehlt, felder };
 }
 function barrierePanel() {
   if (!plan.barrierefrei) return "";
   const b = barrierePruefung(plan);
   return `<div class="stapel p3barriere">
-    <h2 style="margin-top:6px">Barrierefrei nach DIN 18040-2</h2>
+    <h2 style="margin-top:6px">${bfStufe(plan) === "R" ? "Rollstuhlgerecht nach DIN 18040-2 (R)" : "Barrierefrei nach DIN 18040-2"}</h2>
     <ul class="p3pruef">${b.fehlt.map(t => `<li class="nein">${esc(t)}</li>`).join("")}${b.ok.map(t => `<li class="ja">${esc(t)}</li>`).join("")}</ul>
     <p class="leise" style="margin:0">Vereinfachte Prüfung der Bewegungsflächen und Höhen. Ersetzt keine Fachplanung. Haltegriffe, Notruf und Beleuchtung im Detail prüfen.</p>
   </div>`;
@@ -728,12 +740,45 @@ function baueSzene(plan, ansicht) {
       const bg = o.opt.bodengleich !== false, th = bg ? 0.006 : 0.05;
       box(M({ color: hex("#ecebe7"), mode: 0, alpha: 1, spec: 0.3, cull: true }), T, -hw, 0, 0, hw, th, d);
       box(dunkel, T, -0.05, th, d / 2 - 0.05, 0.05, th + 0.002, d / 2 + 0.05);
-      // Glaswand (Walk-in) an der vorderen Kante
-      const gl = Math.min(o.w - 0.35, 1.0);
-      const g0 = T(hw - gl, th, d), g1 = T(hw, th, d), g2 = T(hw, 2.0, d), g3 = T(hw - gl, 2.0, d);
-      glas.quad(g0, g1, g2, g3, T.dir(0, 0, 1));
-      rohr(chrom, T(hw - gl, 2.0, d), T(hw, 2.0, d), 0.007);
-      rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
+      const abt = o.opt.abtrennung || "glas";
+      if (abt === "glas") {
+        // Glaswand (Walk-in) an der vorderen Kante
+        const gl = Math.min(o.w - 0.35, 1.0);
+        const g0 = T(hw - gl, th, d), g1 = T(hw, th, d), g2 = T(hw, 2.0, d), g3 = T(hw - gl, 2.0, d);
+        glas.quad(g0, g1, g2, g3, T.dir(0, 0, 1));
+        rohr(chrom, T(hw - gl, 2.0, d), T(hw, 2.0, d), 0.007);
+        rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
+      } else if (abt === "vorhang") {
+        // Vorhangstange an allen offenen Seiten, Vorhang zur Wandseite hin zusammengeschoben
+        const anWand = (x, z) => {
+          const p = T(x, 1.0, z);
+          if (!innen(poly, p[0], p[2])) return true;
+          return plan.objekte.some(v => WANDARTIG[v.typ] && v !== o && innen(ecken(v), p[0], p[2]));
+        };
+        const kanten = [
+          { a: [-hw, 0], b: [-hw, d], offen: !anWand(-hw - 0.06, d / 2) },
+          { a: [-hw, d], b: [hw, d], offen: !anWand(0, d + 0.06) },
+          { a: [hw, d], b: [hw, 0], offen: !anWand(hw + 0.06, d / 2) },
+        ];
+        const hS = 2.02;
+        const stange = M({ color: hex("#c8ccd2"), mode: 0, alpha: 1, spec: 0.6, cull: true });
+        const vh = M({ color: hex("#eef3f8"), mode: 0, alpha: 0.9, spec: 0.05, transparent: true });
+        kanten.filter(k => k.offen).forEach(k => rohr(stange, T(k.a[0], hS, k.a[1]), T(k.b[0], hS, k.b[1]), 0.01));
+        // Vorhang gerafft am Anfang der ersten offenen Kante (an der Wand)
+        const k0 = kanten.find(k => k.offen);
+        if (k0) {
+          const len = Math.hypot(k0.b[0] - k0.a[0], k0.b[1] - k0.a[1]), lv = Math.min(0.45, len * 0.6);
+          const dir = [(k0.b[0] - k0.a[0]) / len, (k0.b[1] - k0.a[1]) / len], nn = [-dir[1], dir[0]];
+          const falten = 9;
+          for (let k = 0; k < falten; k++) {
+            const t0 = lv * k / falten, t1 = lv * (k + 1) / falten, z0 = (k % 2 ? 0.035 : -0.035), z1 = ((k + 1) % 2 ? 0.035 : -0.035);
+            const q0 = [k0.a[0] + dir[0] * t0 + nn[0] * z0, k0.a[1] + dir[1] * t0 + nn[1] * z0], q1 = [k0.a[0] + dir[0] * t1 + nn[0] * z1, k0.a[1] + dir[1] * t1 + nn[1] * z1];
+            const nrm = T.dir(-(q1[1] - q0[1]), 0, q1[0] - q0[0]);
+            vh.quad(T(q0[0], th + 0.04, q0[1]), T(q1[0], th + 0.04, q1[1]), T(q1[0], hS - 0.03, q1[1]), T(q0[0], hS - 0.03, q0[1]), nrm);
+            vh.quad(T(q1[0], th + 0.04, q1[1]), T(q0[0], th + 0.04, q0[1]), T(q0[0], hS - 0.03, q0[1]), T(q1[0], hS - 0.03, q1[1]), nrm.map(v => -v));
+          }
+        }
+      }
       // Armatur, Regenbrause
       const am = mass(o, "arm");
       box(chrom, T, -0.08, am - 0.05, 0.0, 0.08, am + 0.05, 0.03);
@@ -1018,6 +1063,15 @@ function svgPlan() {
     s += `<polygon points="${e.map(p => p.join(",")).join(" ")}" fill="${fill}" stroke="${sel ? "#2f3f73" : "#7d8bb0"}" stroke-width="${sel ? 0.03 : sw}"/>`;
     if (o.typ === "wc") s += `<ellipse cx="${o.x + f[0] * 0.06}" cy="${o.y + f[1] * 0.06}" rx="${Math.abs(f[0]) > 0.5 ? 0.2 : 0.15}" ry="${Math.abs(f[0]) > 0.5 ? 0.15 : 0.2}" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
     if (o.typ === "dusche") s += `<circle cx="${o.x}" cy="${o.y}" r="0.05" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
+    if (o.typ === "dusche" && o.opt.abtrennung === "vorhang") {
+      const T = objektT(o), hw = o.w / 2, poly2 = polygon(plan.raum);
+      const wand = (x, z) => { const p = T(x, 0, z); return !innen(poly2, p[0], p[2]) || plan.objekte.some(v => WANDARTIG[v.typ] && innen(ecken(v), p[0], p[2])); };
+      [[[-hw, 0], [-hw, o.d], [-hw - 0.06, o.d / 2]], [[-hw, o.d], [hw, o.d], [0, o.d + 0.06]], [[hw, o.d], [hw, 0], [hw + 0.06, o.d / 2]]].forEach(([a, b, t]) => {
+        if (wand(t[0], t[1])) return;
+        const p = T(a[0], 0, a[1]), q = T(b[0], 0, b[1]);
+        s += `<line x1="${r2(p[0])}" y1="${r2(p[2])}" x2="${r2(q[0])}" y2="${r2(q[2])}" stroke="#5aa9dc" stroke-width="${sw * 1.8}" stroke-dasharray="0.03 0.02" pointer-events="none"/>`;
+      });
+    }
     if (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2) {
       const { u } = achsen(o), dg = o.opt.durchgang, dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg));
       const a = [o.x + u[0] * (-o.w / 2 + dp), o.y + u[1] * (-o.w / 2 + dp)], bb = [a[0] + u[0] * dg, a[1] + u[1] * dg];
@@ -1054,7 +1108,7 @@ function svgPlan() {
   if (plan.barrierefrei) barrierePruefung(plan).felder.forEach(f => {
     const e = ecken(f), farbe = f.gut ? "#2e8b57" : "#c2392b";
     s += `<polygon points="${e.map(q => r2(q[0]) + "," + r2(q[1])).join(" ")}" fill="${farbe}" fill-opacity="0.07" stroke="${farbe}" stroke-width="${sw}" stroke-dasharray="0.05 0.03" pointer-events="none"/>`;
-    if (!f.seite) s += `<text x="${r2(f.x)}" y="${r2(f.y)}" font-size="0.09" text-anchor="middle" fill="${farbe}" font-family="sans-serif" pointer-events="none">150 × 150</text>`;
+    if (!f.seite) s += `<text x="${r2(f.x)}" y="${r2(f.y)}" font-size="0.09" text-anchor="middle" fill="${farbe}" font-family="sans-serif" pointer-events="none">${f.txt || ""}</text>`;
   });
   // Achsmaße des ausgewählten Objekts
   const o = plan.objekte.find(x => x.id === auswahl);
@@ -1318,7 +1372,7 @@ function html() {
           <div><button type="button" class="btn klein" id="p3tneu">+ Tür</button></div>
           <div class="zeile"><label class="feld" for="p3fw">Fenster in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
           <div class="zeile"><label class="feld" for="p3sw">Dachschräge an<select id="p3sw">${wandOpt(r.schraege ? r.schraege.wand : -1, "keine Schräge")}</select></label>${r.schraege ? num("p3sk", r.schraege.kniestock, "Kniestock (m)", 0.01, 0.3, 2.5) + num("p3st", r.schraege.tiefe, "Schräge bis volle Höhe nach (m)", 0.01, 0.2, 5) : ""}</div>
-          <label class="zeile" for="p3bf" style="gap:8px;align-items:center"><input type="checkbox" id="p3bf" ${plan.barrierefrei ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Barrierefrei prüfen (DIN 18040-2, rollstuhlgerecht)</label>
+          <div class="zeile">${sel("p3bf", "Barrierefrei prüfen (DIN 18040-2)", { aus: "nicht prüfen", B: "barrierefrei – Flächen 120 × 120", R: "rollstuhlgerecht R – Flächen 150 × 150" }, bfStufe(plan) || "aus")}</div>
           <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
         </div>
       </details>
@@ -1367,7 +1421,7 @@ function panel() {
   let opt = "";
   if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
   if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>`;
-  if (o.typ === "dusche") opt = `<label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
+  if (o.typ === "dusche") opt = `<label class="feld" for="p3oab" style="flex:1 1 140px">Abtrennung<select id="p3oab">${[["glas", "Glaswand"], ["vorhang", "Duschvorhang"], ["keine", "keine"]].map(([k, t]) => `<option value="${k}" ${(o.opt.abtrennung || "glas") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
   if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
   return `<div class="stapel" style="gap:10px;border-top:1px solid var(--linie);padding-top:12px">
     <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3>
@@ -1431,6 +1485,7 @@ function bindePanel() {
   if ($("p3odp")) $("p3odp").onchange = e => { o.opt.dpos = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   document.querySelectorAll("[data-quer]").forEach(b => b.onclick = () => { const { b: bk } = achsen(o), d = Number(b.dataset.quer); o.x += bk[0] * d; o.y += bk[1] * d; aktualisiere({ nur2d: true, panel: true }); });
   if ($("p3oh")) $("p3oh").onchange = e => { o.opt.hoch = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3oab")) $("p3oab").onchange = e => { o.opt.abtrennung = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3obg")) $("p3obg").onchange = e => { o.opt.bodengleich = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3ous")) $("p3ous").onchange = e => { o.opt.unterschrank = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3osp")) $("p3osp").onchange = e => { o.opt.spiegel = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
@@ -1445,7 +1500,7 @@ function bindeFormular() {
   const $ = id => document.getElementById(id);
   const r = plan.raum;
   document.querySelectorAll("[data-variante]").forEach(b => b.onclick = () => { if (b.dataset.variante !== huelle.aktiv) wechsleVariante(b.dataset.variante); });
-  if ($("p3bf")) $("p3bf").onchange = e => { plan.barrierefrei = e.target.checked; aktualisiere({ panel: true }); };
+  if ($("p3bf")) $("p3bf").onchange = e => { const v = e.target.value; plan.barrierefrei = v === "aus" ? false : v; setTimeout(() => aktualisiere({ panel: true }), 0); };
   document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
   document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
   if ($("p3vor")) { $("p3vor").onclick = () => gehe(0.25); $("p3zur").onclick = () => gehe(-0.25); }
