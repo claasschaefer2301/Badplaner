@@ -257,6 +257,64 @@ function hinweise(plan) {
   }
   return out;
 }
+/* Barrierefreiheit nach DIN 18040-2 (rollstuhlgerecht „R“) – vereinfachte Prüfung */
+function feldVor(o, tiefe = 1.5, breite = 1.5) {
+  const { f } = achsen(o), m = o.x + f[0] * (o.d / 2 + tiefe / 2), n = o.y + f[1] * (o.d / 2 + tiefe / 2);
+  return { x: m, y: n, rot: o.rot, w: breite, d: tiefe };
+}
+function feldSeite(o, sg, breite = 0.9, tiefe = 0.7) {
+  const { u, b } = achsen(o), rm = rueckMitte(o);
+  const off = o.w / 2 + breite / 2;
+  return { x: rm[0] + u[0] * off * sg - b[0] * tiefe / 2, y: rm[1] + u[1] * off * sg - b[1] * tiefe / 2, rot: o.rot, w: breite, d: tiefe };
+}
+function feldFrei(plan, feld, ausser) {
+  const poly = polygon(plan.raum);
+  const drin = ecken(feld).every(([x, y]) => innen(poly, x + (x < plan.raum.laenge / 2 ? 0.01 : -0.01), y + (y < plan.raum.breite / 2 ? 0.01 : -0.01)));
+  const hindernis = plan.objekte.find(p => p !== ausser && !(p.typ === "dusche" && p.opt.bodengleich !== false) && p.typ !== "heizkoerper" && ueberlappen(feld, p));
+  return { drin, hindernis };
+}
+function barrierePruefung(plan) {
+  const ok = [], fehlt = [], felder = [];
+  const r = plan.raum, wc = plan.objekte.filter(o => o.typ === "wc"), wt = plan.objekte.filter(o => o.typ === "waschtisch"), du = plan.objekte.filter(o => o.typ === "dusche");
+  const tueren = r.tueren || [];
+  if (!tueren.length) fehlt.push("Keine Tür eingetragen.");
+  tueren.forEach((t, i) => (t.breite >= 0.9 ? ok : fehlt).push(`Tür ${i + 1}: lichte Breite ${fmtCm(t.breite)} (mind. 90 cm, nach außen aufschlagend oder Schiebetür).`));
+  const pruefeFeld = (o, name) => {
+    const f = feldVor(o), e = feldFrei(plan, f, o); felder.push({ ...f, gut: e.drin && !e.hindernis });
+    if (e.drin && !e.hindernis) ok.push(`Bewegungsfläche 150 × 150 cm vor ${name} frei.`);
+    else fehlt.push(`Bewegungsfläche 150 × 150 cm vor ${name} ${!e.drin ? "passt nicht in den Raum" : "wird von " + TYPEN[e.hindernis.typ].name + " eingeschränkt"}.`);
+  };
+  wc.forEach(o => {
+    pruefeFeld(o, "dem WC");
+    const seiten = [-1, 1].map(sg => { const f = feldSeite(o, sg), e = feldFrei(plan, f, o); return { f, gut: e.drin && !e.hindernis }; });
+    seiten.forEach(x => felder.push({ ...x.f, gut: x.gut, seite: true }));
+    const n = seiten.filter(x => x.gut).length;
+    if (n >= 1) ok.push(`WC: ${n === 2 ? "beidseitig" : "einseitig"} 90 × 70 cm Bewegungsfläche zum Umsetzen${n === 1 ? " (andere Seite mind. 30 cm zur Wand)" : ""}.`);
+    else fehlt.push("WC: seitlich fehlt die Bewegungsfläche 90 × 70 cm zum Umsetzen aus dem Rollstuhl.");
+    const h = Math.round(mass(o, "ok") * 100); (h >= 46 && h <= 48 ? ok : fehlt).push(`WC-Sitzhöhe ${h} cm (46–48 cm inkl. Sitz).`);
+    if (o.d < 0.68) fehlt.push(`WC-Tiefe ${fmtCm(o.d)}: für Rollstuhlnutzer 70 cm Tiefe (Vorderkante bis Rückwand) vorsehen.`); else ok.push(`WC-Tiefe ${fmtCm(o.d)} (70 cm).`);
+  });
+  wt.forEach(o => {
+    pruefeFeld(o, "dem Waschtisch");
+    const h = Math.round(mass(o, "ok") * 100); (h <= 80 ? ok : fehlt).push(`Waschtisch-Oberkante ${h} cm (max. 80 cm, unterfahrbar, Unterputz- oder Flachaufputzsiphon).`);
+    if (o.opt.unterschrank !== false) fehlt.push("Waschtisch mit Unterschrank: für Unterfahrbarkeit ohne Unterschrank planen.");
+  });
+  du.forEach(o => {
+    const bg = o.opt.bodengleich !== false, gr = Math.min(o.w, o.d) >= 1.495;
+    (bg && gr ? ok : fehlt).push(`Dusche ${fmtCm(o.w)} × ${fmtCm(o.d)}${bg ? ", bodengleich" : ", nicht bodengleich"} (mind. 150 × 150 cm bodengleich, Klappsitz 46–48 cm, Stützgriffe).`);
+  });
+  if (!du.length) fehlt.push("Keine Dusche: bodengleiche Dusche 150 × 150 cm vorsehen.");
+  return { ok, fehlt, felder };
+}
+function barrierePanel() {
+  if (!plan.barrierefrei) return "";
+  const b = barrierePruefung(plan);
+  return `<div class="stapel p3barriere">
+    <h2 style="margin-top:6px">Barrierefrei nach DIN 18040-2</h2>
+    <ul class="p3pruef">${b.fehlt.map(t => `<li class="nein">${esc(t)}</li>`).join("")}${b.ok.map(t => `<li class="ja">${esc(t)}</li>`).join("")}</ul>
+    <p class="leise" style="margin:0">Vereinfachte Prüfung der Bewegungsflächen und Höhen. Ersetzt keine Fachplanung. Haltegriffe, Notruf und Beleuchtung im Detail prüfen.</p>
+  </div>`;
+}
 function vorwandHinter(plan, o) {
   const rm = rueckMitte(o);
   return plan.objekte.find(v => {
@@ -795,6 +853,7 @@ class Renderer {
 /* Oberfläche                                                               */
 /* ====================================================================== */
 let ctx = null;       // { sb, projekt, produkte, bausteine, einst, eur, box (DOM) }
+let huelle = null;     // { v: 2, aktiv: "ist"|"neu", varianten: { ist?, neu? } }
 let plan = null, ansicht = "kunde", auswahl = null, renderer = null, szene = null;
 let speicherTimer = null, status = "", gespeichertIn = "db";
 let rafPending = false;
@@ -804,11 +863,11 @@ function speichere() {
   clearTimeout(speicherTimer);
   speicherTimer = setTimeout(async () => {
     try {
-      const { error } = await ctx.sb.from("bad_plaene").upsert({ projekt_id: ctx.projekt.id, daten: plan, geaendert_am: new Date().toISOString() });
+      const { error } = await ctx.sb.from("bad_plaene").upsert({ projekt_id: ctx.projekt.id, daten: speicherDaten(), geaendert_am: new Date().toISOString() });
       if (error) throw error;
       gespeichertIn = "db"; status = "Gespeichert";
     } catch (e) {
-      try { localStorage.setItem("badplan_" + ctx.projekt.id, JSON.stringify(plan)); gespeichertIn = "lokal"; status = "Nur auf diesem Gerät gespeichert"; }
+      try { localStorage.setItem("badplan_" + ctx.projekt.id, JSON.stringify(speicherDaten())); gespeichertIn = "lokal"; status = "Nur auf diesem Gerät gespeichert"; }
       catch (_) { status = "Speichern fehlgeschlagen"; }
     }
     zeigeStatus();
@@ -817,13 +876,36 @@ function speichere() {
 function alert2(t) { status = t; zeigeStatus(); }
 function zeigeStatus() { const el = document.getElementById("p3Status"); if (el) el.textContent = status; }
 
+function speicherDaten() { return { v: 2, aktiv: huelle.aktiv, varianten: huelle.varianten }; }
+function huelleAus(d) {
+  if (d && d.varianten) {
+    const h = { v: 2, aktiv: d.aktiv || "neu", varianten: {} };
+    ["ist", "neu"].forEach(k => { if (d.varianten[k]) h.varianten[k] = normalisiere(d.varianten[k]); });
+    if (!h.varianten[h.aktiv]) h.aktiv = h.varianten.neu ? "neu" : "ist";
+    if (!h.varianten.ist && !h.varianten.neu) { h.varianten.neu = normalisiere(standardPlan()); h.aktiv = "neu"; }
+    return h;
+  }
+  // Pläne ohne Varianten gelten als Planung (Nachher)
+  return { v: 2, aktiv: "neu", varianten: { neu: normalisiere(d || standardPlan()) } };
+}
 async function lade(projekt) {
   try {
     const { data, error } = await ctx.sb.from("bad_plaene").select("daten").eq("projekt_id", projekt.id).maybeSingle();
-    if (!error && data && data.daten) return normalisiere(data.daten);
+    if (!error && data && data.daten) return huelleAus(data.daten);
   } catch (_) { /* Tabelle fehlt o. ä. */ }
-  try { const l = localStorage.getItem("badplan_" + projekt.id); if (l) return normalisiere(JSON.parse(l)); } catch (_) { }
-  return normalisiere(standardPlan());
+  try { const l = localStorage.getItem("badplan_" + projekt.id); if (l) return huelleAus(JSON.parse(l)); } catch (_) { }
+  return huelleAus(null);
+}
+function wechsleVariante(k) {
+  if (!huelle.varianten[k]) {
+    const quelle = huelle.varianten[k === "ist" ? "neu" : "ist"];
+    huelle.varianten[k] = normalisiere(JSON.parse(JSON.stringify(quelle)));
+    status = k === "neu" ? "Nachher aus dem Ist-Zustand übernommen – jetzt umplanen" : "Ist-Zustand aus der Planung übernommen – jetzt anpassen";
+    speichere();
+  }
+  huelle.aktiv = k; plan = huelle.varianten[k]; auswahl = null;
+  zeichneSeite();
+  if (status) zeigeStatus();
 }
 function normalisiere(p) {
   const s = standardPlan();
@@ -967,6 +1049,12 @@ function svgPlan() {
     const m = P(w, w.len / 2, -0.2);
     let ang = Math.atan2(w.dir[1], w.dir[0]) * 180 / Math.PI; if (ang > 90.1 || ang < -90.1) ang += 180;
     s += `<text x="${m[0]}" y="${m[1]}" transform="rotate(${r2(ang)} ${m[0]} ${m[1]})" dominant-baseline="middle" font-size="0.12" text-anchor="middle" fill="#5d6a88" font-family="sans-serif">${WAND(w.i)} · ${fmtM(w.len)}</text>`;
+  });
+  // Bewegungsflächen (Barrierefrei)
+  if (plan.barrierefrei) barrierePruefung(plan).felder.forEach(f => {
+    const e = ecken(f), farbe = f.gut ? "#2e8b57" : "#c2392b";
+    s += `<polygon points="${e.map(q => r2(q[0]) + "," + r2(q[1])).join(" ")}" fill="${farbe}" fill-opacity="0.07" stroke="${farbe}" stroke-width="${sw}" stroke-dasharray="0.05 0.03" pointer-events="none"/>`;
+    if (!f.seite) s += `<text x="${r2(f.x)}" y="${r2(f.y)}" font-size="0.09" text-anchor="middle" fill="${farbe}" font-family="sans-serif" pointer-events="none">150 × 150</text>`;
   });
   // Achsmaße des ausgewählten Objekts
   const o = plan.objekte.find(x => x.id === auswahl);
@@ -1185,6 +1273,9 @@ function html() {
   return `
   <section class="karte stapel bildbuehne" style="padding:10px">
     <div class="p3leiste">
+      <div class="p3umschalter p3var" role="group" aria-label="Variante">
+        ${[["ist", "Vorher"], ["neu", "Nachher"]].map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
+      </div>
       <div class="p3umschalter" role="group" aria-label="Ansicht">
         <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
         <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
@@ -1227,6 +1318,7 @@ function html() {
           <div><button type="button" class="btn klein" id="p3tneu">+ Tür</button></div>
           <div class="zeile"><label class="feld" for="p3fw">Fenster in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
           <div class="zeile"><label class="feld" for="p3sw">Dachschräge an<select id="p3sw">${wandOpt(r.schraege ? r.schraege.wand : -1, "keine Schräge")}</select></label>${r.schraege ? num("p3sk", r.schraege.kniestock, "Kniestock (m)", 0.01, 0.3, 2.5) + num("p3st", r.schraege.tiefe, "Schräge bis volle Höhe nach (m)", 0.01, 0.2, 5) : ""}</div>
+          <label class="zeile" for="p3bf" style="gap:8px;align-items:center"><input type="checkbox" id="p3bf" ${plan.barrierefrei ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Barrierefrei prüfen (DIN 18040-2, rollstuhlgerecht)</label>
           <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
         </div>
       </details>
@@ -1245,20 +1337,21 @@ function kundenPanel() {
     <h2>Gestaltung</h2>
     <div class="zeile">${opt("p3gw", "Wandfliese", WANDFLIESEN, g.wand)}${opt("p3gb", "Boden", BOEDEN, g.boden)}</div>
     <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
-    <h2 style="margin-top:6px">Kostenrahmen</h2>
+    ${barrierePanel()}
+    ${huelle.aktiv === "ist" ? `<div class="hinweis">Das ist der Ist-Zustand. Den Kostenrahmen siehst du in der Variante „Nachher“.</div>` : `<h2 style="margin-top:6px">Kostenrahmen</h2>
     <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
     <dl class="summe">
       ${k.pos.map(p => `<dt>${esc(p.txt)}</dt><dd>${p.preis == null ? '<span class="fehlt">Preis fehlt</span>' : ctx.eur(p.preis)}</dd>`).join("")}
       <dt>Pauschale Rückbau, Installation, Fliesen, Montage</dt><dd>${k.pauschale ? ctx.eur(k.pauschale) : '<span class="fehlt">nicht hinterlegt</span>'}</dd>
       <dt style="padding-top:8px">Voraussichtlich</dt><dd class="gross" style="padding-top:4px">${ctx.eur(k.von)} – ${ctx.eur(k.bis)}</dd>
     </dl>
-    ${k.fehlt ? `<div class="hinweis">${k.fehlt} Position(en) ohne Preis. Unter „Einstellungen“ ergänzen.</div>` : ""}`;
+    ${k.fehlt ? `<div class="hinweis">${k.fehlt} Position(en) ohne Preis. Unter „Einstellungen“ ergänzen.</div>` : ""}`}`;
 }
 function installateurPanel() {
   const n = leitungen(plan), h = hinweise(plan);
   const zeile = (m) => n.laenge[m] > 0.005 ? `<dt><i class="p3dot" style="background:${MEDIEN[m].farbe}"></i>${MEDIEN[m].name}</dt><dd>${fmtM(n.laenge[m])}</dd>` : "";
   const W = waende(plan.raum);
-  return `
+  return `${barrierePanel()}
     <h2>Leitungen</h2>
     <dl class="summe">${["kw", "ww", "aw50", "aw100"].map(zeile).join("") || "<dt>Keine Entnahmestellen im Plan</dt><dd></dd>"}</dl>
     <p class="leise" style="margin:0">Richtwerte ohne Formteile und Verschnitt. Trinkwasser waagerecht in 30 / 36 cm Höhe in der Vorwand, Abwasser mit 2 % Gefälle zum Strang.</p>
@@ -1351,6 +1444,8 @@ function bindePanel() {
 function bindeFormular() {
   const $ = id => document.getElementById(id);
   const r = plan.raum;
+  document.querySelectorAll("[data-variante]").forEach(b => b.onclick = () => { if (b.dataset.variante !== huelle.aktiv) wechsleVariante(b.dataset.variante); });
+  if ($("p3bf")) $("p3bf").onchange = e => { plan.barrierefrei = e.target.checked; aktualisiere({ panel: true }); };
   document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
   document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
   if ($("p3vor")) { $("p3vor").onclick = () => gehe(0.25); $("p3zur").onclick = () => gehe(-0.25); }
@@ -1421,11 +1516,11 @@ window.Plan3D = {
   async zeige(box, c) {
     ctx = { ...c, box };
     box.innerHTML = `<p class="leise">3D-Plan wird geladen …</p>`;
-    plan = await lade(c.projekt);
+    huelle = await lade(c.projekt); plan = huelle.varianten[huelle.aktiv];
     auswahl = null; status = ""; renderer = null;
     zeichneSeite();
   },
   // für Tests
-  _intern: { polygon, waende, leitungen, einrasten, standardPlan, achsmasse, hinweise, platziere, frei, neuEinrasten, ecken, ueberlappen },
+  _intern: { barrierePruefung, polygon, waende, leitungen, einrasten, standardPlan, achsmasse, hinweise, platziere, frei, neuEinrasten, ecken, ueberlappen },
 };
 })();
