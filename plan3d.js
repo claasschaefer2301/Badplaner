@@ -24,7 +24,9 @@ const TYPEN = {
   vorwand:       { name: "Vorwand Geberit GIS",  kurz: "VW", w: 1.20, d: 0.20, farbe: "#d9dfe9" },
   heizkoerper:   { name: "Badheizkörper",        kurz: "HK", w: 0.60, d: 0.10, farbe: "#f4f4f4" },
   waschmaschine: { name: "Waschmaschine",        kurz: "WM", w: 0.60, d: 0.60, farbe: "#ffffff" },
+  innenwand:     { name: "Innenwand",            kurz: "IW", w: 2.00, d: 0.10, farbe: "#2f3f73" },
 };
+const WANDARTIG = { vorwand: 1, innenwand: 1 };
 const NASS = { wc: 1, waschtisch: 1, dusche: 1, wanne: 1, waschmaschine: 1 };
 /* Montagemaße je Objekt (cm über OK Fertigfußboden). Vorschlagswerte, im Notizbereich änderbar. */
 const MASSE = {
@@ -72,7 +74,7 @@ function standardPlan() {
     v: 1,
     raum: {
       form: "rechteck", laenge: 2.80, breite: 2.20, hoehe: 2.50, lL: 0.90, lB: 0.80, ecke: "ro",
-      tuer: { wand: 2, pos: 0.50, breite: 0.80 },
+      tueren: [{ wand: 2, pos: 0.50, breite: 0.80 }],
       fenster: { wand: 0, pos: 1.55, breite: 0.80, bruestung: 1.10, hoehe: 1.00 },
       schraege: null,
     },
@@ -91,7 +93,12 @@ function standardPlan() {
 /* ====================================================================== */
 /* Geometrie des Raums                                                      */
 /* ====================================================================== */
+function flaeche(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], n = p[(i + 1) % p.length]; a += q[0] * n[1] - n[0] * q[1]; } return a / 2; }
 function polygon(r) {
+  if (r.form === "frei" && Array.isArray(r.punkte) && r.punkte.length >= 3) {
+    const p = r.punkte.map(q => [Number(q[0]), Number(q[1])]);
+    return flaeche(p) < 0 ? p.reverse() : p;
+  }
   const L = r.laenge, B = r.breite;
   if (r.form !== "L") return [[0, 0], [L, 0], [L, B], [0, B]];
   const a = clamp(r.lL, 0.3, L - 0.3), b = clamp(r.lB, 0.3, B - 0.3);
@@ -148,14 +155,20 @@ function einrastLinien(plan, ohneId) {
   const W = waende(plan.raum);
   const linien = W.map(w => ({ a: w.a, dir: w.dir, n: w.n, len: w.len, wand: w.i }));
   plan.objekte.forEach(v => {
-    if (v.typ !== "vorwand" || v.id === ohneId) return;
-    const { u, f } = achsen(v);
+    if (!WANDARTIG[v.typ] || v.id === ohneId) return;
+    const { u, f, b } = achsen(v);
     const a = [v.x + f[0] * v.d / 2 - u[0] * v.w / 2, v.y + f[1] * v.d / 2 - u[1] * v.w / 2];
     linien.push({ a, dir: u, n: f, len: v.w, vorwand: v.id });
+    if (v.typ === "innenwand") {
+      // Rückseite der Innenwand: gleiche Linie in Gegenrichtung
+      const a2 = [v.x + b[0] * v.d / 2 + u[0] * v.w / 2, v.y + b[1] * v.d / 2 + u[1] * v.w / 2];
+      linien.push({ a: a2, dir: [-u[0], -u[1]], n: b, len: v.w, vorwand: v.id });
+    }
   });
   return linien;
 }
 function einrasten(plan, o, weit) {
+  if (o.typ === "innenwand") return false;
   const linien = einrastLinien(plan, o.id).filter(l => !(o.typ === "vorwand" && l.vorwand));
   let best = null;
   for (const l of linien) {
@@ -179,7 +192,7 @@ function frei(plan, o) {
   const poly = polygon(plan.raum);
   const cx = plan.raum.laenge / 2, cy = plan.raum.breite / 2;
   const drin = ecken(o).every(([x, y]) => innen(poly, x + Math.sign(cx - x) * 0.006, y + Math.sign(cy - y) * 0.006));
-  return drin && !plan.objekte.some(p => p !== o && p.typ !== "vorwand" && o.typ !== "vorwand" && ueberlappen(o, p))
+  return drin && !plan.objekte.some(p => p !== o && !WANDARTIG[p.typ] && !WANDARTIG[o.typ] && ueberlappen(o, p))
     && !(o.typ === "vorwand" && plan.objekte.some(p => p !== o && p.typ !== "vorwand" && ueberlappen(o, p) && vorwandHinter(plan, p) !== o));
 }
 function platziere(plan, o) {
@@ -198,7 +211,7 @@ function platziere(plan, o) {
   return false;
 }
 function neuEinrasten(plan) {
-  const vw = plan.objekte.filter(o => o.typ === "vorwand"), rest = plan.objekte.filter(o => o.typ !== "vorwand");
+  const vw = plan.objekte.filter(o => o.typ === "vorwand"), rest = plan.objekte.filter(o => o.typ !== "vorwand" && o.typ !== "innenwand");
   const davor = new Map(rest.map(o => [o, vorwandHinter(plan, o)]));
   vw.forEach(v => { const x = v.x, y = v.y; einrasten(plan, v, true); if (!frei(plan, v)) platziere(plan, v); const dx = v.x - x, dy = v.y - y; rest.forEach(o => { if (davor.get(o) === v) { o.x += dx; o.y += dy; o.rot = v.rot; } }); });
   rest.forEach(o => { einrasten(plan, o, true); if (!frei(plan, o)) platziere(plan, o); });
@@ -235,9 +248,10 @@ function hinweise(plan) {
     if (ecken(o).some(([x, y]) => !innen(poly, x + (x < plan.raum.laenge / 2 ? 0.005 : -0.005), y + (y < plan.raum.breite / 2 ? 0.005 : -0.005)))) out.push(`${TYPEN[o.typ].name} ragt aus dem Raum.`);
     for (let j = i + 1; j < ob.length; j++) {
       const p = ob[j];
-      if (o.typ === "vorwand" || p.typ === "vorwand") continue;
+      if (WANDARTIG[o.typ] || WANDARTIG[p.typ]) continue;
       if (ueberlappen(o, p)) out.push(`${TYPEN[o.typ].name} und ${TYPEN[p.typ].name} überschneiden sich.`);
     }
+    if (o.typ === "innenwand") continue;
     if (o.typ === "dusche") { const h = deckeBei(plan.raum, waende(plan.raum), o.x, o.y); if (h < 2.0) out.push(`Dusche unter der Dachschräge: in der Duschmitte nur ${fmtCm(h)} Raumhöhe.`); }
     if (o.typ === "wc" && !vorwandHinter(plan, o)) out.push("Wand-WC ohne Vorwand: Spülkasten und Abwasser brauchen eine Vorwand oder Wandaussparung.");
   }
@@ -512,7 +526,7 @@ function baueSzene(plan, ansicht) {
   W.forEach(w => {
     const brk = new Set([0, w.len]);
     const loecher = [];
-    if (r.tuer && r.tuer.wand === w.i) { const p0 = clamp(r.tuer.pos, 0, w.len - 0.4), p1 = Math.min(w.len, p0 + r.tuer.breite); loecher.push({ u0: p0, u1: p1, v0: 0, v1: 2.01, art: "tuer" }); }
+    (r.tueren || []).filter(t => t.wand === w.i).forEach(t => { const p0 = clamp(t.pos, 0, Math.max(0, w.len - 0.4)), p1 = Math.min(w.len, p0 + t.breite); loecher.push({ u0: p0, u1: p1, v0: 0, v1: 2.01, art: "tuer" }); });
     if (r.fenster && r.fenster.wand === w.i) { const p0 = clamp(r.fenster.pos, 0, w.len - 0.3), p1 = Math.min(w.len, p0 + r.fenster.breite); loecher.push({ u0: p0, u1: p1, v0: r.fenster.bruestung, v1: r.fenster.bruestung + r.fenster.hoehe, art: "fenster" }); }
     const topW = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
     loecher.forEach(l => { brk.add(l.u0); brk.add(l.u1); l.v1 = Math.min(l.v1, Math.min(topW(l.u0), topW(l.u1)) - 0.05); if (l.v1 <= l.v0 + 0.1) l.weg = true; });
@@ -591,7 +605,7 @@ function baueSzene(plan, ansicht) {
   for (const o of plan.objekte) {
     const T = objektT(o), hw = o.w / 2, d = o.d;
     // Kontaktschatten
-    if (o.typ !== "vorwand") {
+    if (!WANDARTIG[o.typ]) {
       const s = schatten;
       const c = [[-hw - 0.08, -0.04], [hw + 0.08, -0.04], [hw + 0.08, d + 0.10], [-hw - 0.08, d + 0.10]].map(([x, z]) => T(x, 0.003, z));
       s.quad(c[0], c[1], c[2], c[3], [0, 1, 0], [0, 0], [1, 0], [1, 1], [0, 1]);
@@ -616,6 +630,21 @@ function baueSzene(plan, ansicht) {
         add([-hw, h, 0], [hw, h, 0], [hw, h, d], [-hw, h, d], [0, 1, 0], [-hw, 0], [hw, 0], [hw, d], [-hw, d]);
         void mm;
       }
+    } else if (o.typ === "innenwand") {
+      const h = Math.min(deckeBei(r, W, o.x, o.y), r.hoehe) - 0.002;
+      const im = inst ? M({ color: hex("#c9d3e6"), mode: 0, alpha: 0.35, transparent: true, spec: 0 }) : wandM;
+      const dg = o.opt.durchgang || 0, dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg));
+      const teile = dg > 0.2 ? [[-hw, -hw + dp, 0, h], [-hw + dp + dg, hw, 0, h], [-hw + dp, -hw + dp + dg, 2.01, h]] : [[-hw, hw, 0, h]];
+      teile.forEach(([x0, x1, y0, y1]) => {
+        if (x1 - x0 < 0.005 || y1 - y0 < 0.005) return;
+        const q = (a, b, c, e, n, ta, tb, tc, te) => im.quad(T(...a), T(...b), T(...c), T(...e), T.dir(...n), ta, tb, tc, te);
+        q([x0, y0, d], [x1, y0, d], [x1, y1, d], [x0, y1, d], [0, 0, 1], [x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+        q([x1, y0, 0], [x0, y0, 0], [x0, y1, 0], [x1, y1, 0], [0, 0, -1], [-x1, y0], [-x0, y0], [-x0, y1], [-x1, y1]);
+        q([x0, y0, 0], [x0, y0, d], [x0, y1, d], [x0, y1, 0], [-1, 0, 0], [0, y0], [d, y0], [d, y1], [0, y1]);
+        q([x1, y0, d], [x1, y0, 0], [x1, y1, 0], [x1, y1, d], [1, 0, 0], [0, y0], [d, y0], [d, y1], [0, y1]);
+        if (y1 < h - 0.01 || true) q([x0, y1, 0], [x1, y1, 0], [x1, y1, d], [x0, y1, d], [0, 1, 0], [x0, 0], [x1, 0], [x1, d], [x0, d]);
+        if (y0 > 0.01) q([x0, y0, d], [x1, y0, d], [x1, y0, 0], [x0, y0, 0], [0, -1, 0], [x0, 0], [x1, 0], [x1, d], [x0, d]);
+      });
     } else if (o.typ === "wc") {
       const dy = mass(o, "ok") - 0.40, dp = mass(o, "dp");
       if (!inst) { box(keramik, T, -0.15, 0.25 + dy, 0, 0.15, 0.40 + dy, 0.12); }
@@ -785,6 +814,7 @@ function speichere() {
     zeigeStatus();
   }, 900);
 }
+function alert2(t) { status = t; zeigeStatus(); }
 function zeigeStatus() { const el = document.getElementById("p3Status"); if (el) el.textContent = status; }
 
 async function lade(projekt) {
@@ -797,7 +827,10 @@ async function lade(projekt) {
 }
 function normalisiere(p) {
   const s = standardPlan();
+  const hatteTuer = p.raum && p.raum.tuer;
   p.raum = { ...s.raum, ...(p.raum || {}) };
+  if (hatteTuer && !(p.raum.tueren && p.raum.tueren.length && p.raum.tueren !== s.raum.tueren)) p.raum.tueren = [p.raum.tuer];
+  delete p.raum.tuer;
   p.gestaltung = { ...s.gestaltung, ...(p.gestaltung || {}) };
   p.strang = p.strang || s.strang; p.objekte = p.objekte || []; p.stufe = p.stufe || "komfort";
   p.objekte.forEach(o => { o.opt = o.opt || {}; o.mass = o.mass || {}; });
@@ -825,9 +858,9 @@ function kameraStart(modus) {
   else if (modus === "ecke") { c.modus = "orbit"; c.yaw = -0.7; c.pitch = 0.80; c.dist = span * 1.35 + 1.4; }
   else if (modus === "auge") {
     c.modus = "auge";
-    const W = waende(r), t = r.tuer && W[r.tuer.wand];
+    const W = waende(r), t0 = (r.tueren || [])[0], t = t0 && W[t0.wand];
     let p = [cx, cy];
-    if (t) { const u = clamp(r.tuer.pos, 0, t.len) + r.tuer.breite / 2; p = [t.a[0] + t.dir[0] * u + t.n[0] * 0.35, t.a[1] + t.dir[1] * u + t.n[1] * 0.35]; }
+    if (t) { const u = clamp(t0.pos, 0, t.len) + t0.breite / 2; p = [t.a[0] + t.dir[0] * u + t.n[0] * 0.35, t.a[1] + t.dir[1] * u + t.n[1] * 0.35]; }
     c.pos = [p[0], 1.62, p[1]];
     c.blick = Math.atan2(cx - p[0], -(cy - p[1])); c.neig = -0.18;
   }
@@ -898,12 +931,17 @@ function svgPlan() {
   plan.objekte.forEach(o => {
     const e = ecken(o), t = TYPEN[o.typ], sel = o.id === auswahl;
     const c = rueckMitte(o), { f } = achsen(o);
-    const fill = o.typ === "vorwand" ? "#d9dfe9" : o.typ === "dusche" ? "#e9f1f8" : "#f7f9fc";
+    const fill = o.typ === "innenwand" ? "#2f3f73" : o.typ === "vorwand" ? "#d9dfe9" : o.typ === "dusche" ? "#e9f1f8" : "#f7f9fc";
     s += `<g data-obj="${o.id}" style="cursor:grab">`;
     s += `<polygon points="${e.map(p => p.join(",")).join(" ")}" fill="${fill}" stroke="${sel ? "#2f3f73" : "#7d8bb0"}" stroke-width="${sel ? 0.03 : sw}"/>`;
     if (o.typ === "wc") s += `<ellipse cx="${o.x + f[0] * 0.06}" cy="${o.y + f[1] * 0.06}" rx="${Math.abs(f[0]) > 0.5 ? 0.2 : 0.15}" ry="${Math.abs(f[0]) > 0.5 ? 0.15 : 0.2}" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
     if (o.typ === "dusche") s += `<circle cx="${o.x}" cy="${o.y}" r="0.05" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
-    s += `<text x="${o.x}" y="${o.y + (o.typ === "dusche" ? -0.12 : 0.05)}" font-size="0.14" text-anchor="middle" fill="#2f3f73" font-family="sans-serif" font-weight="700" pointer-events="none">${t.kurz}</text>`;
+    if (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2) {
+      const { u } = achsen(o), dg = o.opt.durchgang, dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg));
+      const a = [o.x + u[0] * (-o.w / 2 + dp), o.y + u[1] * (-o.w / 2 + dp)], bb = [a[0] + u[0] * dg, a[1] + u[1] * dg];
+      s += `<line x1="${r2(a[0])}" y1="${r2(a[1])}" x2="${r2(bb[0])}" y2="${r2(bb[1])}" stroke="#ffffff" stroke-width="${o.d + 0.02}"/>`;
+    }
+    if (o.typ !== "innenwand") s += `<text x="${o.x}" y="${o.y + (o.typ === "dusche" ? -0.12 : 0.05)}" font-size="0.14" text-anchor="middle" fill="#2f3f73" font-family="sans-serif" font-weight="700" pointer-events="none">${t.kurz}</text>`;
     s += `</g>`;
     void c;
   });
@@ -911,13 +949,13 @@ function svgPlan() {
   s += `<polygon points="${poly.map(p => p.join(",")).join(" ")}" fill="none" stroke="#2f3f73" stroke-width="0.09" stroke-linejoin="miter"/>`;
   // Tür, Fenster
   const P = (w, u, d = 0) => [w.a[0] + w.dir[0] * u + w.n[0] * d, w.a[1] + w.dir[1] * u + w.n[1] * d];
-  if (r.tuer && W[r.tuer.wand]) {
-    const w = W[r.tuer.wand], u0 = clamp(r.tuer.pos, 0, w.len - 0.4), u1 = Math.min(w.len, u0 + r.tuer.breite);
+  (r.tueren || []).filter(t => W[t.wand]).forEach(t => {
+    const w = W[t.wand], u0 = clamp(t.pos, 0, Math.max(0, w.len - 0.4)), u1 = Math.min(w.len, u0 + t.breite);
     const a = P(w, u0), b = P(w, u1), q = P(w, u0, u1 - u0);
     s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#fff" stroke-width="0.1"/>`;
     s += `<line x1="${a[0]}" y1="${a[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#2f3f73" stroke-width="${sw * 1.5}"/>`;
     s += `<path d="M ${q[0]} ${q[1]} A ${u1 - u0} ${u1 - u0} 0 0 ${0} ${b[0]} ${b[1]}" fill="none" stroke="#7d8bb0" stroke-width="${sw}" stroke-dasharray="0.03 0.02"/>`;
-  }
+  });
   if (r.fenster && W[r.fenster.wand]) {
     const w = W[r.fenster.wand], u0 = clamp(r.fenster.pos, 0, w.len - 0.3), u1 = Math.min(w.len, u0 + r.fenster.breite);
     const a = P(w, u0), b = P(w, u1);
@@ -998,6 +1036,10 @@ function kosten() {
     const ks = { wc: ["wc"], waschtisch: ["waschtisch", "waschtischarmatur"], dusche: ["duschwanne", "duscharmatur"], wanne: ["badewanne", "wannenarmatur"] }[o.typ];
     if (ks) ks.forEach(k => { const p = erste(k); if (p) add(p.bezeichnung, p.preis_eur); });
     if (o.typ === "waschtisch" && o.opt.spiegel !== false) { const p = erste("spiegel"); if (p) add(p.bezeichnung, p.preis_eur); }
+    if (o.typ === "innenwand") {
+      const b = ctx.bausteine.find(x => x.sortierung === 50);
+      if (b) add(`${b.bezeichnung} (${fmtM(o.w)})`, b.preis_eur == null ? null : b.preis_eur * o.w);
+    }
     if (o.typ === "vorwand") {
       const davor = plan.objekte.find(x => vorwandHinter(plan, x) === o);
       const sort = davor?.typ === "wc" ? (o.opt.hoch === "raum" ? 20 : 10) : davor?.typ === "waschtisch" ? 30 : davor?.typ === "dusche" ? 40 : (o.opt.hoch === "raum" ? 20 : 10);
@@ -1091,7 +1133,7 @@ function svgAnsicht(teile, breite, punkte, hoehen, titel, achs, ymaxFest) {
 }
 function massZeichnungen() {
   const HAUPT = { wc: "wc", waschtisch: "waschtisch", dusche: "duschwanne", wanne: "badewanne" };
-  const reihen = plan.objekte.map(o => {
+  const reihen = plan.objekte.filter(o => o.typ !== "innenwand").map(o => {
     const t = TYPEN[o.typ], z = zeichnungTeile(o), am = achsmasse(plan, o);
     const ym = Math.max(1.2, ...z.F.map(q => q.y1), ...z.H.map(h => h[1])) + 0.1;
     const ansicht = svgAnsicht(z.F, o.w, z.P, z.H, "Ansicht", null, ym);
@@ -1176,11 +1218,13 @@ function html() {
     <section class="karte stapel">
       ${inst ? installateurPanel() : kundenPanel()}
       <details class="p3raum" ${plan._raumOffen ? "open" : ""}>
-        <summary><h3 style="display:inline">Raum, Tür, Fenster, Dachschräge</h3></summary>
+        <summary><h3 style="display:inline">Raum, Türen, Fenster, Dachschräge</h3></summary>
         <div class="stapel" style="margin-top:10px">
-          <div class="zeile">${sel("p3form", "Form", { rechteck: "Rechteck", L: "L-Form" }, r.form)}${num("p3L", r.laenge, "Länge (m)", 0.01, 1, 12)}${num("p3B", r.breite, "Breite (m)", 0.01, 1, 12)}${num("p3H", r.hoehe, "Raumhöhe (m)", 0.01, 1.8, 4)}</div>
+          <div class="zeile">${sel("p3form", "Form", { rechteck: "Rechteck", L: "L-Form", frei: "Frei (Eckpunkte)" }, r.form)}${r.form !== "frei" ? num("p3L", r.laenge, "Länge (m)", 0.01, 1, 12) + num("p3B", r.breite, "Breite (m)", 0.01, 1, 12) : ""}${num("p3H", r.hoehe, "Raumhöhe (m)", 0.01, 1.8, 4)}</div>
+          ${r.form === "frei" ? `<label class="feld" for="p3pkt">Eckpunkte im Uhrzeigersinn, je Zeile „x ; y“ in Metern (x nach rechts, y nach unten)<textarea id="p3pkt" rows="6" style="font-family:ui-monospace,Menlo,Consolas,monospace">${esc(polygon(r).map(q => r2(q[0]).toLocaleString("de-DE") + " ; " + r2(q[1]).toLocaleString("de-DE")).join("\n"))}</textarea></label>` : ""}
           ${r.form === "L" ? `<div class="zeile">${sel("p3ecke", "Ausschnitt-Ecke", { ro: "rechts oben", ru: "rechts unten", lu: "links unten", lo: "links oben" }, r.ecke)}${num("p3lL", r.lL, "Ausschnitt Länge (m)", 0.01, 0.3, 10)}${num("p3lB", r.lB, "Ausschnitt Breite (m)", 0.01, 0.3, 10)}</div>` : ""}
-          <div class="zeile"><label class="feld" for="p3tw">Tür in<select id="p3tw">${wandOpt(r.tuer?.wand)}</select></label>${num("p3tp", r.tuer?.pos ?? 0.3, "Abstand vom Wandanfang (m)")}${num("p3tb", r.tuer?.breite ?? 0.8, "Türbreite (m)", 0.01, 0.5, 1.5)}</div>
+          ${(r.tueren || []).map((t, i) => `<div class="zeile"><label class="feld" for="p3tw${i}">Tür ${i + 1} in<select id="p3tw${i}" data-tuer="${i}" data-tk="wand">${wandOpt(t.wand)}</select></label>${num("p3tp" + i, t.pos, "Abstand vom Wandanfang (m)").replace("<input", `<input data-tuer="${i}" data-tk="pos"`)}${num("p3tb" + i, t.breite, "Türbreite (m)", 0.01, 0.5, 1.5).replace("<input", `<input data-tuer="${i}" data-tk="breite"`)}<button type="button" class="btn klein text" data-tuerweg="${i}" style="align-self:flex-end">Entfernen</button></div>`).join("")}
+          <div><button type="button" class="btn klein" id="p3tneu">+ Tür</button></div>
           <div class="zeile"><label class="feld" for="p3fw">Fenster in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
           <div class="zeile"><label class="feld" for="p3sw">Dachschräge an<select id="p3sw">${wandOpt(r.schraege ? r.schraege.wand : -1, "keine Schräge")}</select></label>${r.schraege ? num("p3sk", r.schraege.kniestock, "Kniestock (m)", 0.01, 0.3, 2.5) + num("p3st", r.schraege.tiefe, "Schräge bis volle Höhe nach (m)", 0.01, 0.2, 5) : ""}</div>
           <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
@@ -1229,6 +1273,7 @@ function panel() {
   const num = (id, val, label) => `<label class="feld" for="${id}" style="flex:1 1 110px">${label}<input type="number" id="${id}" value="${Math.round(val * 100)}" step="1" min="10" max="400" inputmode="numeric"></label>`;
   let opt = "";
   if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
+  if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>`;
   if (o.typ === "dusche") opt = `<label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
   if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
   return `<div class="stapel" style="gap:10px;border-top:1px solid var(--linie);padding-top:12px">
@@ -1240,6 +1285,7 @@ function panel() {
       <button class="btn klein" data-schub="-0.05">−5</button><button class="btn klein" data-schub="-0.01">−1</button>
       <button class="btn klein" data-schub="0.01">+1</button><button class="btn klein" data-schub="0.05">+5 cm</button>
     </div>
+    ${o.typ === "innenwand" ? `<div class="zeile" style="gap:6px;align-items:center"><span class="leise">Quer verschieben:</span><button class="btn klein" data-quer="-0.05">−5</button><button class="btn klein" data-quer="-0.01">−1</button><button class="btn klein" data-quer="0.01">+1</button><button class="btn klein" data-quer="0.05">+5 cm</button></div>` : ""}
     <p class="leise" style="margin:0">Achsmaß zur Wand links <b>${isFinite(am.links) ? fmtCm(am.links) : "–"}</b>, rechts <b>${isFinite(am.rechts) ? fmtCm(am.rechts) : "–"}</b>.</p>
   </div>`;
 }
@@ -1288,6 +1334,9 @@ function bindePanel() {
   $("p3weg").onclick = () => { plan.objekte = plan.objekte.filter(x => x !== o); auswahl = null; aktualisiere({ nur2d: true, panel: true }); };
   $("p3ow").onchange = e => { o.w = clamp(Number(e.target.value) / 100, 0.1, 4); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
   $("p3od").onchange = e => { o.d = clamp(Number(e.target.value) / 100, 0.05, 3); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3odg")) $("p3odg").onchange = e => { o.opt.durchgang = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
+  if ($("p3odp")) $("p3odp").onchange = e => { o.opt.dpos = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
+  document.querySelectorAll("[data-quer]").forEach(b => b.onclick = () => { const { b: bk } = achsen(o), d = Number(b.dataset.quer); o.x += bk[0] * d; o.y += bk[1] * d; aktualisiere({ nur2d: true, panel: true }); });
   if ($("p3oh")) $("p3oh").onchange = e => { o.opt.hoch = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3obg")) $("p3obg").onchange = e => { o.opt.bodengleich = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3ous")) $("p3ous").onchange = e => { o.opt.unterschrank = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
@@ -1309,7 +1358,8 @@ function bindeFormular() {
     const typ = b.dataset.neu, t = TYPEN[typ], poly = polygon(r);
     const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
     const o = { mass: {}, id: uid(), typ, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, rot: 0, w: t.w, d: t.d, opt: typ === "vorwand" ? { hoch: "halb" } : typ === "dusche" ? { bodengleich: true } : typ === "waschtisch" ? { unterschrank: true, spiegel: true } : {} };
-    plan.objekte.push(o); platziere(plan, o);
+    plan.objekte.push(o);
+    if (typ === "innenwand") { o.rot = 90; o.w = Math.min(2.0, Math.max(...ys) - Math.min(...ys)); } else platziere(plan, o);
     if (typ === "wc" && !vorwandHinter(plan, o)) {
       // Vorwand automatisch dahinter setzen
       const { b: bk, u } = achsen(o);
@@ -1343,14 +1393,24 @@ function bindeFormular() {
   Object.entries(gs).forEach(([id, k]) => { if ($(id)) $(id).onchange = e => { g[k] = e.target.value; aktualisiere(); }; });
   const n = id => Number($(id).value);
   const raumAend = () => { neuEinrasten(plan); aktualisiere(); };
-  $("p3form").onchange = e => { r.form = e.target.value; raumAend(); };
-  $("p3L").onchange = () => { r.laenge = clamp(n("p3L"), 1, 12); raumAend(); };
-  $("p3B").onchange = () => { r.breite = clamp(n("p3B"), 1, 12); raumAend(); };
+  $("p3form").onchange = e => {
+    if (e.target.value === "frei" && r.form !== "frei") r.punkte = polygon(r).map(q => [r2(q[0]), r2(q[1])]);
+    r.form = e.target.value; raumAend();
+  };
+  if ($("p3L")) $("p3L").onchange = () => { r.laenge = clamp(n("p3L"), 1, 12); raumAend(); };
+  if ($("p3B")) $("p3B").onchange = () => { r.breite = clamp(n("p3B"), 1, 12); raumAend(); };
+  if ($("p3pkt")) $("p3pkt").onchange = e => {
+    const pkte = e.target.value.split(/\n/).map(z => z.trim()).filter(Boolean).map(z => z.split(/[;\t]/).map(v => Number(v.trim().replace(",", "."))));
+    if (pkte.length < 3 || pkte.some(q => q.length < 2 || !q.every(isFinite))) { alert2("Bitte mindestens drei Eckpunkte im Format „x ; y“ eingeben."); return; }
+    r.punkte = pkte.map(q => [q[0], q[1]]);
+    const xs = r.punkte.map(q => q[0]), ys = r.punkte.map(q => q[1]); r.laenge = Math.max(...xs); r.breite = Math.max(...ys);
+    setTimeout(raumAend, 0);
+  };
   $("p3H").onchange = () => { r.hoehe = clamp(n("p3H"), 1.8, 4); raumAend(); };
   if ($("p3ecke")) { $("p3ecke").onchange = e => { r.ecke = e.target.value; raumAend(); }; $("p3lL").onchange = () => { r.lL = n("p3lL"); raumAend(); }; $("p3lB").onchange = () => { r.lB = n("p3lB"); raumAend(); }; }
-  $("p3tw").onchange = e => { r.tuer.wand = Number(e.target.value); raumAend(); };
-  $("p3tp").onchange = () => { r.tuer.pos = n("p3tp"); raumAend(); };
-  $("p3tb").onchange = () => { r.tuer.breite = n("p3tb"); raumAend(); };
+  document.querySelectorAll("[data-tuer]").forEach(el => el.onchange = () => { const t = r.tueren[Number(el.dataset.tuer)]; t[el.dataset.tk] = Number(el.value); setTimeout(raumAend, 0); });
+  document.querySelectorAll("[data-tuerweg]").forEach(b => b.onclick = () => { r.tueren.splice(Number(b.dataset.tuerweg), 1); raumAend(); });
+  $("p3tneu").onclick = () => { r.tueren = r.tueren || []; r.tueren.push({ wand: 0, pos: 0.3, breite: 0.8 }); raumAend(); };
   $("p3fw").onchange = e => { const v = Number(e.target.value); r.fenster = v < 0 ? null : { wand: v, pos: r.fenster?.pos ?? 0.5, breite: r.fenster?.breite ?? 0.8, bruestung: r.fenster?.bruestung ?? 1.1, hoehe: r.fenster?.hoehe ?? 1.0 }; raumAend(); };
   if (r.fenster) ["p3fp:pos", "p3fb:breite", "p3fbr:bruestung", "p3fh:hoehe"].forEach(s => { const [id, k] = s.split(":"); $(id).onchange = () => { r.fenster[k] = n(id); raumAend(); }; });
   $("p3sw").onchange = e => { const v = Number(e.target.value); r.schraege = v < 0 ? null : { wand: v, kniestock: r.schraege?.kniestock ?? 1.0, tiefe: r.schraege?.tiefe ?? 1.2 }; raumAend(); };
