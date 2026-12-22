@@ -918,6 +918,7 @@ let speicherTimer = null, status = "", gespeichertIn = "db";
 let rafPending = false;
 
 function speichere() {
+  if (ctx.nurAnsicht) return;
   status = "Wird gespeichert …"; zeigeStatus();
   clearTimeout(speicherTimer);
   speicherTimer = setTimeout(async () => {
@@ -1145,6 +1146,7 @@ function svgPunkt(svg, ev) {
   const q = pt.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y];
 }
 function bindePlan() {
+  if (ctx.nurAnsicht) return;
   const svg = document.getElementById("p3svg"); if (!svg || svg.dataset.gebunden) return; svg.dataset.gebunden = "1";
   let drag = null;
   svg.addEventListener("pointerdown", ev => {
@@ -1337,17 +1339,19 @@ function html() {
   const wandOpt = (sel, leer) => (leer ? `<option value="-1" ${sel == null || sel < 0 ? "selected" : ""}>${leer}</option>` : "") + W.map(w => `<option value="${w.i}" ${sel === w.i ? "selected" : ""}>Wand ${WAND(w.i)} (${fmtM(w.len)})</option>`).join("");
   const num = (id, val, label, step = 0.01, min = 0, max = 20) => `<label class="feld" for="${id}">${label}<input type="number" id="${id}" value="${r2(val)}" step="${step}" min="${min}" max="${max}" inputmode="decimal"></label>`;
   const sel = (id, label, opts, val) => `<label class="feld" for="${id}">${label}<select id="${id}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(v.name || v)}</option>`).join("")}</select></label>`;
+  const nur = !!ctx.nurAnsicht;
+  if (nur) ansicht = "kunde";
   const inst = ansicht === "installateur";
   return `
   <section class="karte stapel bildbuehne" style="padding:10px">
     <div class="p3leiste">
       <div class="p3umschalter p3var" role="group" aria-label="Variante">
-        ${[["ist", "Vorher"], ["neu", "Nachher"]].map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
+        ${[["ist", "Vorher"], ["neu", "Nachher"]].filter(([k]) => !nur || huelle.varianten[k]).map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
       </div>
-      <div class="p3umschalter" role="group" aria-label="Ansicht">
+      ${nur ? "" : `<div class="p3umschalter" role="group" aria-label="Ansicht">
         <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
         <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
-      </div>
+      </div>`}
       <div class="p3umschalter" role="group" aria-label="Kamera">
         <button class="btn klein" data-kamera="ecke">Ecke</button>
         <button class="btn klein" data-kamera="oben">Von oben</button>
@@ -1369,14 +1373,14 @@ function html() {
     <section class="karte stapel">
       <div class="zeile" style="justify-content:space-between"><h2>Grundriss</h2><span class="leise" id="p3Status">${esc(status)}</span></div>
       <div id="p3plan">${svgPlan()}</div>
-      <p class="leise" style="margin:0">Objekte ziehen, sie rasten an Wand oder Vorwand ein. Antippen zeigt die Achsmaße.${inst ? " Das graue „S“ ist der Strang, ihn entlang der Wand ziehen." : ""}</p>
+      ${nur ? legendeKunde() : `<p class="leise" style="margin:0">Objekte ziehen, sie rasten an Wand oder Vorwand ein. Antippen zeigt die Achsmaße.${inst ? " Das graue „S“ ist der Strang, ihn entlang der Wand ziehen." : ""}</p>
       <div class="zeile" style="gap:6px">${Object.entries(TYPEN).map(([k, t]) => `<button class="btn klein" data-neu="${k}">+ ${t.kurz === "VW" ? "Vorwand" : esc(t.name)}</button>`).join("")}</div>
-      <div id="p3panel">${panel()}</div>
+      <div id="p3panel">${panel()}</div>`}
     </section>
 
     <section class="karte stapel">
       ${inst ? installateurPanel() : kundenPanel()}
-      <details class="p3raum" ${plan._raumOffen ? "open" : ""}>
+${nur ? "" : `      <details class="p3raum" ${plan._raumOffen ? "open" : ""}>
         <summary><h3 style="display:inline">Raum, Türen, Fenster, Dachschräge</h3></summary>
         <div class="stapel" style="margin-top:10px">
           <div class="zeile">${sel("p3form", "Form", { rechteck: "Rechteck", L: "L-Form", frei: "Frei (Eckpunkte)" }, r.form)}${r.form !== "frei" ? num("p3L", r.laenge, "Länge (m)", 0.01, 1, 12) + num("p3B", r.breite, "Breite (m)", 0.01, 1, 12) : ""}${num("p3H", r.hoehe, "Raumhöhe (m)", 0.01, 1.8, 4)}</div>
@@ -1389,7 +1393,7 @@ function html() {
           <div class="zeile">${sel("p3bf", "Barrierefrei prüfen (DIN 18040-2)", { aus: "nicht prüfen", B: "barrierefrei – Flächen 120 × 120", R: "rollstuhlgerecht R – Flächen 150 × 150" }, bfStufe(plan) || "aus")}</div>
           <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
         </div>
-      </details>
+      </details>`}
     </section>
   </div>
   ${inst ? massZeichnungen() : ""}`;
@@ -1397,8 +1401,41 @@ function html() {
 function legende() {
   return `<div class="zeile p3legende">${Object.values(MEDIEN).map(m => `<span><i style="background:${m.farbe}"></i>${m.name}</span>`).join("")}<span><i style="background:#6b7280"></i>Strang</span></div>`;
 }
+function legendeKunde() {
+  const da = new Set(plan.objekte.map(o => o.typ));
+  const namen = { wc: "WC", waschtisch: "Waschtisch", dusche: "Dusche", wanne: "Badewanne", vorwand: "Vorwand (Geberit GIS)", heizkoerper: "Heizkörper", waschmaschine: "Waschmaschine" };
+  const teile = Object.keys(namen).filter(k => da.has(k)).map(k => `<span><b>${TYPEN[k].kurz}</b> ${namen[k]}</span>`);
+  return `<div class="zeile p3legende leise" style="gap:6px 16px">${teile.join("")}</div>`;
+}
 function kundenPanel() {
-  const g = plan.gestaltung, k = kosten();
+  const g = plan.gestaltung;
+  if (ctx.nurAnsicht) {
+    const name = (obj, v) => esc(obj[v]?.name || v || "–");
+    const objekte = plan.objekte.filter(o => !WANDARTIG[o.typ] || (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2));
+    const beschr = o => {
+      const t = TYPEN[o.typ].name, gr = `${fmtCm(o.w)} × ${fmtCm(o.d)}`;
+      if (o.typ === "dusche") return `${t} ${gr}${o.opt.bodengleich !== false ? ", bodengleich" : ""}${o.opt.abtrennung === "vorhang" ? ", mit Duschvorhang" : o.opt.abtrennung === "keine" ? "" : ", mit Glaswand"}`;
+      if (o.typ === "waschtisch") return `${t} ${fmtCm(o.w)}${o.opt.unterschrank === false ? ", unterfahrbar" : ", mit Unterschrank"}${o.opt.spiegel !== false ? ", mit Spiegel" : ""}`;
+      if (o.typ === "innenwand") return `Großer Durchgang ${fmtCm(o.opt.durchgang)} zwischen den Räumen`;
+      if (o.typ === "wc") return `Wand-WC${o.mass?.ok ? `, Sitzhöhe ${Math.round(mass(o, "ok") * 100)} cm` : ""}`;
+      return `${t} ${fmtCm(o.w)}`;
+    };
+    const k = ctx.preise ? kosten() : null;
+    return `
+    <h2>Gestaltung</h2>
+    <dl class="summe">
+      <dt>Wandfliese</dt><dd>${name(WANDFLIESEN, g.wand)}</dd>
+      <dt>Fliesenhöhe</dt><dd>${g.fliesenhoehe === "raum" ? "raumhoch" : "1,20 m, darüber Putz"}</dd>
+      <dt>Boden</dt><dd>${name(BOEDEN, g.boden)}</dd>
+      <dt>Armaturen</dt><dd>${name(ARMATUREN, g.armatur)}</dd>
+      <dt>Möbel</dt><dd>${name(MOEBEL, g.moebel)}</dd>
+    </dl>
+    <h2 style="margin-top:6px">${huelle.aktiv === "ist" ? "Heute im Bad" : "Ausstattung"}</h2>
+    <ul class="p3dbl">${objekte.map(o => `<li>${esc(beschr(o))}</li>`).join("")}</ul>
+    ${huelle.aktiv === "neu" ? barrierePanel() : ""}
+    ${k && huelle.aktiv === "neu" ? `<h2 style="margin-top:6px">Kostenrahmen</h2><dl class="summe"><dt>Voraussichtlich</dt><dd class="gross">${ctx.eur(k.von)} – ${ctx.eur(k.bis)}</dd></dl>` : ""}`;
+  }
+  const k = kosten();
   const stufen = ["basis", "komfort", "premium"];
   const opt = (id, label, obj, val) => `<label class="feld" for="${id}">${label}<select id="${id}">${Object.entries(obj).map(([key, v]) => `<option value="${key}" ${key === val ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></label>`;
   return `
@@ -1488,6 +1525,7 @@ function zeichneSeite() {
 }
 
 function bindePanel() {
+  if (ctx.nurAnsicht) return;
   const o = plan.objekte.find(x => x.id === auswahl);
   if (!o) return;
   const $ = id => document.getElementById(id);
@@ -1518,6 +1556,7 @@ function bindeFormular() {
   document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
   document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
   if ($("p3vor")) { $("p3vor").onclick = () => gehe(0.25); $("p3zur").onclick = () => gehe(-0.25); }
+  if (ctx.nurAnsicht) return;
   document.querySelectorAll("[data-neu]").forEach(b => b.onclick = () => {
     const typ = b.dataset.neu, t = TYPEN[typ], poly = polygon(r);
     const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
