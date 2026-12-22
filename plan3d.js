@@ -577,7 +577,10 @@ function baueSzene(plan, ansicht) {
   const wf = WANDFLIESEN[g.wand] || WANDFLIESEN.weiss, bo = BOEDEN[g.boden] || BOEDEN.eiche;
   const arm = ARMATUREN[g.armatur] || ARMATUREN.chrom, mb = MOEBEL[g.moebel] || MOEBEL.eiche;
   const wandAlpha = inst ? 0.28 : 1;
+  const nurDusche = g.fliesenhoehe === "dusche";
   const fliesH = g.fliesenhoehe === "120" ? 1.20 : 99;
+  const duschen = plan.objekte.filter(o => o.typ === "dusche");
+  const imDuschbereich = (x, y) => duschen.some(o => { const e = ecken(o), xs = e.map(q => q[0]), ys = e.map(q => q[1]); return x > Math.min(...xs) - 0.06 && x < Math.max(...xs) + 0.06 && y > Math.min(...ys) - 0.06 && y < Math.max(...ys) + 0.06; });
 
   const wandM = M({ color: hex(wf.farbe), mode: 1, tile: [wf.w, wf.h], grout: hex(wf.fuge), alpha: wandAlpha, cull: true, spec: 0.15 });
   const putzM = M({ color: hex("#f2f1ee"), mode: 0, alpha: wandAlpha, cull: true, spec: 0 });
@@ -623,6 +626,8 @@ function baueSzene(plan, ansicht) {
       if (Math.abs(dd) > 1e-6) { const u = (r.schraege.tiefe - d0) / dd; if (u > 0 && u < w.len) brk.add(u); }
     }
     for (let v = 0.1; v < w.len; v += 0.5) brk.add(r2(v));
+    // Kanten der Duschbereiche als Fliesengrenze
+    if (nurDusche) duschen.forEach(o => ecken(o).forEach(q => { const u = (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1]; if (u > 0.001 && u < w.len - 0.001) brk.add(u); }));
     const us = [...brk].sort((a, b) => a - b);
     const P = (u, h) => [w.a[0] + w.dir[0] * u, h, w.a[1] + w.dir[1] * u];
     const top = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
@@ -635,7 +640,9 @@ function baueSzene(plan, ansicht) {
       for (const [v0, v1] of bands) {
         if (v1 <= v0) continue;
         // geteilt in Fliesen- und Putzbereich
-        const teile = [[v0, Math.min(v1, fliesH), wandM], [Math.max(v0, fliesH), v1, putzM]];
+        let fH = fliesH;
+        if (nurDusche) { const pm = P(um, 0); fH = imDuschbereich(pm[0] + w.n[0] * 0.05, pm[2] + w.n[1] * 0.05) ? 99 : 0; }
+        const teile = [[v0, Math.min(v1, fH), wandM], [Math.max(v0, fH), v1, putzM]];
         for (const [a0, a1, mat] of teile) {
           const t0 = Math.min(a1, top(u0)), t1 = Math.min(a1, top(u1));
           if (t0 <= a0 + 1e-4 && t1 <= a0 + 1e-4) continue;
@@ -696,7 +703,7 @@ function baueSzene(plan, ansicht) {
     }
     if (o.typ === "vorwand") {
       const h = Math.min(mass(o, "h"), deckeBei(r, W, o.x, o.y) - 0.002);
-      const vm = inst ? M({ color: hex("#c9d3e6"), mode: 0, alpha: 0.35, transparent: true, spec: 0 }) : (h > fliesH ? putzM : wandM);
+      const vm = inst ? M({ color: hex("#c9d3e6"), mode: 0, alpha: 0.35, transparent: true, spec: 0 }) : (h > fliesH && !nurDusche ? putzM : wandM);
       if (inst) {
         box(vm, T, -hw, 0, 0, hw, h, d);
         // Geberit-GIS-Rahmen andeuten
@@ -1437,7 +1444,7 @@ function kundenPanel() {
     <h2>Gestaltung</h2>
     <dl class="summe">
       <dt>Wandfliese</dt><dd>${name(WANDFLIESEN, g.wand)}</dd>
-      <dt>Fliesenhöhe</dt><dd>${g.fliesenhoehe === "raum" ? "raumhoch" : "1,20 m, darüber Putz"}</dd>
+      <dt>Fliesen</dt><dd>${g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : "1,20 m, darüber Putz"}</dd>
       <dt>Boden</dt><dd>${name(BOEDEN, g.boden)}</dd>
       <dt>Armaturen</dt><dd>${name(ARMATUREN, g.armatur)}</dd>
       <dt>Möbel</dt><dd>${name(MOEBEL, g.moebel)}</dd>
@@ -1453,7 +1460,7 @@ function kundenPanel() {
   return `
     <h2>Gestaltung</h2>
     <div class="zeile">${opt("p3gw", "Wandfliese", WANDFLIESEN, g.wand)}${opt("p3gb", "Boden", BOEDEN, g.boden)}</div>
-    <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
+    <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" }, dusche: { name: "Dusche raumhoch, sonst nur Vorwand" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
     ${barrierePanel()}
     ${huelle.aktiv === "ist" ? `<div class="hinweis">Das ist der Ist-Zustand. Den Kostenrahmen siehst du in der Variante „Nachher“.</div>` : `<h2 style="margin-top:6px">Kostenrahmen</h2>
     <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
