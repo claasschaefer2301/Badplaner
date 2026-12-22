@@ -746,9 +746,13 @@ function baueSzene(plan, ansicht) {
       if (o.opt.spiegel !== false) {
         // einseitig: von hinten (ausgeblendete Wand) unsichtbar
         const sp = M({ color: hex("#c3d0d8"), mode: 3, alpha: 1, spec: 0.9, cull: true });
-        const su = mass(o, "sp"), so = su + 0.75;
-        sp.quad(T(-hw, su, 0.015), T(hw, su, 0.015), T(hw, so, 0.015), T(-hw, so, 0.015), T.dir(0, 0, 1));
-        if (!inst) { const led = M({ color: [1.25, 1.2, 1.05], mode: 0, alpha: 1, spec: 0, cull: true }); led.quad(T(-hw + 0.05, so + 0.025, 0.02), T(hw - 0.05, so + 0.025, 0.02), T(hw - 0.05, so + 0.04, 0.02), T(-hw + 0.05, so + 0.04, 0.02), T.dir(0, 0, 1)); }
+        // Bei halbhoher Vorwand hängt der Spiegel an der Wand dahinter, oberhalb der Ablage
+        const vw = vorwandHinter(plan, o), vh = vw ? mass(vw, "h") : 0;
+        let su = mass(o, "sp"), zs = 0.015;
+        if (vw && vh < r.hoehe - 0.3) { zs = 0.015 - vw.d; su = Math.max(su, vh + 0.08); }
+        const so = Math.min(su + 0.75, r.hoehe - 0.1);
+        sp.quad(T(-hw, su, zs), T(hw, su, zs), T(hw, so, zs), T(-hw, so, zs), T.dir(0, 0, 1));
+        if (!inst) { const led = M({ color: [1.25, 1.2, 1.05], mode: 0, alpha: 1, spec: 0, cull: true }); led.quad(T(-hw + 0.05, so + 0.025, zs + 0.005), T(hw - 0.05, so + 0.025, zs + 0.005), T(hw - 0.05, so + 0.04, zs + 0.005), T(-hw + 0.05, so + 0.04, zs + 0.005), T.dir(0, 0, 1)); }
       }
     } else if (o.typ === "dusche") {
       const bg = o.opt.bodengleich !== false, th = bg ? 0.006 : 0.05;
