@@ -806,6 +806,13 @@ function baueSzene(plan, ansicht) {
       blob(M({ color: hex("#e3ebf0"), mode: 0, alpha: 1, spec: 0.45, cull: true }), T, 0, wo - 0.018, d / 2, hw - 0.09, 0.004, d / 2 - 0.08, 0.35, 0.35);
       rohr(chrom, T(0, wa - 0.03, 0.0), T(0, wa - 0.03, 0.16), 0.014);
       box(chrom, T, -0.07, wa + 0.03, 0.0, 0.07, wa + 0.09, 0.025);
+    } else if (o.typ === "heizkoerper" && o.opt.art === "platte") {
+      // Flach-/Kompaktheizkörper
+      const hu = mass(o, "uk"), ho = hu + mass(o, "h");
+      box(weiss, T, -hw, hu, 0.03, hw, ho, d);
+      const rille = M({ color: hex("#dfe3e8"), mode: 0, alpha: 1, spec: 0.1, cull: true });
+      for (let x = -hw + 0.05; x < hw - 0.03; x += 0.05) box(rille, T, x - 0.004, hu + 0.03, d, x + 0.004, ho - 0.03, d + 0.002);
+      box(chrom, T, hw - 0.06, hu - 0.06, d - 0.04, hw - 0.03, hu, d - 0.02);
     } else if (o.typ === "heizkoerper") {
       const hu = mass(o, "uk"), ho = hu + mass(o, "h");
       [-hw + 0.03, hw - 0.03].forEach(x => rohr(weiss, T(x, hu, 0.05), T(x, ho, 0.05), 0.016));
@@ -1416,6 +1423,7 @@ function kundenPanel() {
       const t = TYPEN[o.typ].name, gr = `${fmtCm(o.w)} × ${fmtCm(o.d)}`;
       if (o.typ === "dusche") return `${t} ${gr}${o.opt.bodengleich !== false ? ", bodengleich" : ""}${o.opt.abtrennung === "vorhang" ? ", mit Duschvorhang" : o.opt.abtrennung === "keine" ? "" : ", mit Glaswand"}`;
       if (o.typ === "waschtisch") return `${t} ${fmtCm(o.w)}${o.opt.unterschrank === false ? ", unterfahrbar" : ", mit Unterschrank"}${o.opt.spiegel !== false ? ", mit Spiegel" : ""}`;
+      if (o.typ === "heizkoerper") return o.opt.art === "platte" ? `Heizkörper ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `Badheizkörper ${fmtCm(o.w)}`;
       if (o.typ === "innenwand") return `Großer Durchgang ${fmtCm(o.opt.durchgang)} zwischen den Räumen`;
       if (o.typ === "wc") return `Wand-WC${o.mass?.ok ? `, Sitzhöhe ${Math.round(mass(o, "ok") * 100)} cm` : ""}`;
       return `${t} ${fmtCm(o.w)}`;
@@ -1472,6 +1480,7 @@ function panel() {
   let opt = "";
   if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
   if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>`;
+  if (o.typ === "heizkoerper") opt = `<label class="feld" for="p3oart" style="flex:1 1 160px">Bauart<select id="p3oart"><option value="bad" ${o.opt.art !== "platte" ? "selected" : ""}>Badheizkörper (Handtuch)</option><option value="platte" ${o.opt.art === "platte" ? "selected" : ""}>Flach-/Kompaktheizkörper</option></select></label>`;
   if (o.typ === "dusche") opt = `<label class="feld" for="p3oab" style="flex:1 1 140px">Abtrennung<select id="p3oab">${[["glas", "Glaswand"], ["vorhang", "Duschvorhang"], ["keine", "keine"]].map(([k, t]) => `<option value="${k}" ${(o.opt.abtrennung || "glas") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
   if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
   return `<div class="stapel" style="gap:10px;border-top:1px solid var(--linie);padding-top:12px">
@@ -1537,6 +1546,7 @@ function bindePanel() {
   if ($("p3odp")) $("p3odp").onchange = e => { o.opt.dpos = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   document.querySelectorAll("[data-quer]").forEach(b => b.onclick = () => { const { b: bk } = achsen(o), d = Number(b.dataset.quer); o.x += bk[0] * d; o.y += bk[1] * d; aktualisiere({ nur2d: true, panel: true }); });
   if ($("p3oh")) $("p3oh").onchange = e => { o.opt.hoch = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3oart")) $("p3oart").onchange = e => { o.opt.art = e.target.value; if (e.target.value === "platte" && !o.mass?.h) { o.mass = { ...(o.mass || {}), h: 60, uk: 15 }; } setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   if ($("p3oab")) $("p3oab").onchange = e => { o.opt.abtrennung = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3obg")) $("p3obg").onchange = e => { o.opt.bodengleich = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3ous")) $("p3ous").onchange = e => { o.opt.unterschrank = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
