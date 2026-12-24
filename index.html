@@ -362,7 +362,7 @@ function renderProjekt(){
 
     <section class="karte stapel">
       <div class="zeile" style="justify-content:space-between"><h2>Fotos vom jetzigen Bad</h2>
-        <label class="btn primär" for="kamera">Foto aufnehmen<input id="kamera" type="file" accept="image/*" capture="environment" multiple hidden></label></div>
+        <div class="zeile" style="gap:8px"><label class="btn primär" for="kamera">Foto aufnehmen<input id="kamera" type="file" accept="image/*" capture="environment" hidden></label><label class="btn" for="galerie">Aus Galerie wählen<input id="galerie" type="file" accept="image/*" multiple hidden></label></div></div>
       <p class="leise" style="margin:0">Aus der Türecke fotografieren, Querformat, Licht an. Keine Personen im Bild.</p>
       <div class="fotos">
         ${vorher.map(b=>`<button class="foto" data-id="${b.id}" aria-pressed="${b.id===S.auswahlFoto}"><img src="${S.urls[b.storage_pfad]||""}" alt="Vorher-Foto"><span class="marke">vorher</span></button>`).join("") || `<p class="leise">Noch keine Fotos.</p>`}
@@ -424,7 +424,7 @@ function renderProjekt(){
   </div>`;
 
   bindeKopf();
-  document.getElementById("kamera").onchange = ev => lade(()=>hochladen([...ev.target.files]));
+  ["kamera","galerie"].forEach(id => document.getElementById(id).onchange = ev => lade(()=>hochladen([...ev.target.files])));
   app.querySelectorAll(".foto[data-id]").forEach(b=>b.onclick=()=>{ S.auswahlFoto=b.dataset.id; render(); });
   if(!foto) return;
   app.querySelectorAll(".stufe").forEach(b=>b.onclick=()=>{ S.stufe=b.dataset.st; render(); });
