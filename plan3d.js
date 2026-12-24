@@ -1697,7 +1697,8 @@ function kiPlan(daten) {
     if (ist.objekte.some(o => o.typ === "innenwand" && !(o.opt.durchgang > 0.2)) && neu.objekte.some(o => o.typ === "innenwand" && o.opt.durchgang > 0.2)) entfallen.push("A wide opening is cut into the existing partition wall.");
   }
   const text = [
-    `Room: about ${r.laenge.toFixed(2).replace(".", ",")} × ${r.breite.toFixed(2).replace(".", ",")} m, ceiling height ${r.hoehe.toFixed(2).replace(".", ",")} m. Directions are given as seen from the door looking into the room (this is where the photo is taken from).`,
+    `Room: about ${r.laenge.toFixed(2).replace(".", ",")} × ${r.breite.toFixed(2).replace(".", ",")} m, ceiling height ${r.hoehe.toFixed(2).replace(".", ",")} m, ${r.schraege ? "with a sloped ceiling exactly as visible in the photo" : "FLAT ceiling — there is NO sloped ceiling, do not add one"}. Directions are given as seen from the door looking into the room.`,
+    "Only the part of the room that is visible in the photo appears in the result. Objects of the plan that lie outside the photo's field of view stay invisible — never turn, widen or move the camera to show them.",
     "Objects in the renovated bathroom (exactly these, nothing else):",
     ...zeilen,
     ...entfallen,

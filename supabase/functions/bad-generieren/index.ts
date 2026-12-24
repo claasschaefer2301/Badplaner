@@ -174,11 +174,13 @@ Deno.serve(async (req) => {
 
     const prompt = [
       "You are a photorealistic bathroom renovation visualizer for a German plumbing company.",
-      "Image #1 is a photo of the customer's CURRENT bathroom. Produce the SAME photo after a complete, professional renovation.",
-      "STRICT RULES: keep the exact camera position, perspective, lens and framing; keep the room geometry, walls, ceiling height, sloped ceilings, windows (position, size, view), door and radiator positions unless told otherwise.",
+      "Image #1 is a photo of the customer's CURRENT bathroom. EDIT this photo so it shows the same bathroom after a complete, professional renovation. This is an edit of image #1, not a new picture.",
+      "PERSPECTIVE (most important rule): the output must be pixel-aligned with image #1 — same camera position, same viewing direction, same lens, same crop and same aspect ratio. Every wall edge, corner, ceiling line, window frame and door frame stays at exactly the same position in the image. Never rotate, pan, zoom or widen the view, and never show parts of the room that are not visible in image #1.",
+      "ROOM: keep the room geometry exactly: walls, ceiling and ceiling height, windows (position, size, view outside). Do NOT invent sloped ceilings, niches, beams or windows that are not in image #1. Do not remove existing sloped ceilings either.",
+      "REMOVE everything personal or decorative from the old photo: curtains and blinds at the window, plants, decoration, rugs and bath mats, towels, cosmetics, bottles, shelves with items, laundry. Windows get a clean, bare look (white frame, no curtain).",
       ...(mitPlan ? [
-        "BINDING PLANNING: the layout of the renovated bathroom is fixed by the planner." + (planBildNr ? ` Image #${planBildNr} is the TOP-VIEW FLOOR PLAN of the renovated bathroom; the red arrow marks where the photo (image #1) is taken from and the viewing direction. Use it only as a layout reference, never draw it into the result.` : ""),
-        "The result MUST match the plan: exactly the listed objects, each on the stated wall and in the same left-to-right order as seen from the camera, with the stated sizes and types. Old objects that are not in the plan must disappear. Where the plan differs from the old photo, the PLAN wins. Do not add any object that is not in the plan.",
+        "BINDING PLANNING: the layout of the renovated bathroom is fixed by the planner." + (planBildNr ? ` Image #${planBildNr} is the TOP-VIEW FLOOR PLAN of the renovated bathroom; use it only as a layout reference, never draw it into the result, and never change the camera because of it.` : ""),
+        "Within the visible part of image #1, the result MUST match the plan: the listed objects on the stated walls, with the stated sizes and types. Old objects that are not in the plan must disappear. Where the plan differs from the old photo, the PLAN wins for the objects — but the camera and the room geometry always stay exactly as in image #1. Do not add any object that is not in the plan.",
         "PLAN DETAILS:",
         plan_text,
       ] : ["Place the new sanitary items at the positions where the corresponding old items are, unless the customer wish says otherwise."]),
@@ -187,7 +189,7 @@ Deno.serve(async (req) => {
       ...(bauZeilen.length ? ["Construction work (pre-walls built with a dry-construction installation system, all tiled to match):", ...bauZeilen] : []),
       wunsch ? `Customer wishes (German, follow them): ${wunsch}` : "",
       mitPlan ? "Finish: use exactly the wall/floor surfaces and tile layout from the plan details, clean grout lines, same lighting as the original photo, no people, no text, no logos, no watermarks." : "Finish: new tiles and walls in a calm, contemporary style matching the products, clean grout lines, good natural lighting, no people, no text, no logos, no watermarks.",
-      "The result must look like a real photograph of a finished bathroom, not a 3D render.",
+      "The result must look like a real photograph of a finished bathroom, not a 3D render. Final check before output: the framing, perspective and room shape must be identical to image #1.",
     ].filter(Boolean).join("\n");
 
     const asp = ASPECTS.includes(aspect) ? aspect : "4:3";
