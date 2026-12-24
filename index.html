@@ -453,7 +453,8 @@ function zeigeVergleich(nachId){
       <span class="lbl" style="left:10px">Vorher</span><span class="lbl" style="right:10px">Nachher · ${esc(S.einst[n.stufe]?.bezeichnung||"")}</span>
       <input type="range" min="0" max="100" value="50" aria-label="Vorher/Nachher verschieben" id="regler">
     </div>
-    ${n.wunsch?`<p class="leise" style="margin:6px 0 0">Wunsch: ${esc(n.wunsch)}</p>`:""}`;
+    ${n.wunsch?`<p class="leise" style="margin:6px 0 0">Wunsch: ${esc(n.wunsch)}</p>`:""}
+    ${S.analyse?.[n.id]?`<details style="margin-top:6px"><summary class="leise">So hat Gemini das Foto verstanden</summary><p class="leise" style="margin:4px 0">${esc(S.analyse[n.id].sichtbar)}</p><ul class="leise" style="margin:0;padding-left:18px">${S.analyse[n.id].aenderungen.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></details>`:""}`;
   const vgl = document.getElementById("vgl"), oben = vgl.querySelector(".oben"), griff = vgl.querySelector(".griff"), obenImg = oben.querySelector("img");
   const groesse = ()=>{ obenImg.style.width = vgl.clientWidth+"px"; obenImg.style.height = vgl.clientHeight+"px"; obenImg.style.objectFit="cover"; };
   const setze = p => { oben.style.width = p+"%"; griff.style.left = p+"%"; };
@@ -499,6 +500,7 @@ async function erzeuge(stufen){
       }
       if(data?.fehler) throw new Error(data.fehler);
       if(data?.url) S.urls[data.bild.storage_pfad] = data.url;
+      if(data?.analyse){ S.analyse = S.analyse || {}; S.analyse[data.bild.id] = data.analyse; }
       S.zeigeNach = data.bild.id;
       await ladeBilder();
     }

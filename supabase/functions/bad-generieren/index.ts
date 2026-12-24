@@ -90,6 +90,42 @@ async function callGemini(key: string, prompt: string, images: Img[], aspect: st
   throw new Error(`Gemini-Fehler. Interactions: ${t1} | generateContent ${r2.status}: ${tx2.slice(0, 400)}`);
 }
 
+// Schritt 1 (nur Text, günstig): welche Plan-Objekte liegen im Bildausschnitt, und was genau ist an welcher Bildstelle zu ändern?
+const TEXT_MODELLE = (Deno.env.get("GEMINI_TEXT_MODEL") ?? "gemini-flash-latest,gemini-2.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
+async function analysiere(key: string, foto: Img, planText: string): Promise<{ aenderungen: string[]; sichtbar: string } | null> {
+  const frage = [
+    "You help a bathroom planner. Image 1 is a photo of the CURRENT bathroom. Below is the PLAN of the renovated bathroom (directions as seen from the door).",
+    "Task: work out which part of the room the photo shows (which walls/corners, from where), then list the concrete EDITS that turn exactly this photo into the planned bathroom.",
+    "Rules for the edits:",
+    "- Only mention things inside the photo's field of view. Planned objects outside the frame are simply not shown — say nothing about them.",
+    "- Each edit names the image position (left/centre/right, foreground/background, wall) and what is there now, e.g. 'Replace the blue glass washbasin and the cabinet in the centre of the image with ...', 'Remove the old shower enclosure in the left foreground; the floor and wall there become ...'.",
+    "- If a planned object stands at a spot that is visible but currently empty, say where exactly to add it.",
+    "- Include wall and floor surface changes as described in the plan, applied only to the visible surfaces.",
+    "- Never suggest changing the camera, crop or room shape.",
+    'Answer ONLY as JSON: {"sichtbar": "<one sentence: what part of the room the photo shows>", "aenderungen": ["<edit 1>", "<edit 2>", ...]}',
+    "PLAN:",
+    planText,
+  ].join("\n");
+  for (const m of TEXT_MODELLE) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ inline_data: { mime_type: foto.mime, data: foto.data } }, { text: frage }] }],
+          generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+        }),
+      });
+      if (!r.ok) continue;
+      const b = await r.json();
+      const txt = b?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
+      const j = JSON.parse(txt.replace(/^```json|```$/g, "").trim());
+      if (Array.isArray(j.aenderungen) && j.aenderungen.length) return { aenderungen: j.aenderungen.map(String).slice(0, 14), sichtbar: String(j.sichtbar ?? "") };
+    } catch (_) { /* nächstes Modell */ }
+  }
+  return null;
+}
+
 function verstaendlich(status: number, text: string): string {
   const t = text.toLowerCase();
   if (status === 429 && (t.includes("free_tier") || t.includes("limit: 0") || t.includes("limit 0")))
@@ -172,23 +208,29 @@ Deno.serve(async (req) => {
       return `- ${b.ki_text}${b.einheit === "m" ? ` (about ${menge} m long)` : menge > 1 ? ` (${menge}x)` : ""}`;
     });
 
+    const analyse = mitPlan ? await analysiere(key, images[0], plan_text) : null;
+
     const prompt = [
       "You are a photorealistic bathroom renovation visualizer for a German plumbing company.",
       "Image #1 is a photo of the customer's CURRENT bathroom. EDIT this photo so it shows the same bathroom after a complete, professional renovation. This is an edit of image #1, not a new picture.",
       "PERSPECTIVE (most important rule): the output must be pixel-aligned with image #1 — same camera position, same viewing direction, same lens, same crop and same aspect ratio. Every wall edge, corner, ceiling line, window frame and door frame stays at exactly the same position in the image. Never rotate, pan, zoom or widen the view, and never show parts of the room that are not visible in image #1.",
       "ROOM: keep the room geometry exactly: walls, ceiling and ceiling height, windows (position, size, view outside). Do NOT invent sloped ceilings, niches, beams or windows that are not in image #1. Do not remove existing sloped ceilings either.",
       "REMOVE everything personal or decorative from the old photo: curtains and blinds at the window, plants, decoration, rugs and bath mats, towels, cosmetics, bottles, shelves with items, laundry. Windows get a clean, bare look (white frame, no curtain).",
-      ...(mitPlan ? [
-        "BINDING PLANNING: the layout of the renovated bathroom is fixed by the planner." + (planBildNr ? ` Image #${planBildNr} is the TOP-VIEW FLOOR PLAN of the renovated bathroom; use it only as a layout reference, never draw it into the result, and never change the camera because of it.` : ""),
-        "Within the visible part of image #1, the result MUST match the plan: the listed objects on the stated walls, with the stated sizes and types. Old objects that are not in the plan must disappear. Where the plan differs from the old photo, the PLAN wins for the objects — but the camera and the room geometry always stay exactly as in image #1. Do not add any object that is not in the plan.",
+      ...(analyse ? [
+        `The photo shows: ${analyse.sichtbar}`,
+        "Make EXACTLY these edits at the stated image positions and nothing else (everything else in the frame stays where it is, only renovated):",
+        ...analyse.aenderungen.map((a) => `- ${a}`),
+        "Do not add any object that is not mentioned in these edits, even if it is listed in the products below.",
+      ] : mitPlan ? [
+        "Within the visible part of image #1, follow this planning for the objects; planned objects outside the frame are simply not shown. The camera and the room geometry always stay exactly as in image #1.",
         "PLAN DETAILS:",
         plan_text,
       ] : ["Place the new sanitary items at the positions where the corresponding old items are, unless the customer wish says otherwise."]),
-      "Install these products:",
+      analyse ? "Product designs to use for the objects you edit (only where such an object is visible after the edits):" : "Install these products:",
       ...(zeilen.length ? zeilen : ["- modern white sanitary ceramics and chrome fittings"]),
       ...(bauZeilen.length ? ["Construction work (pre-walls built with a dry-construction installation system, all tiled to match):", ...bauZeilen] : []),
       wunsch ? `Customer wishes (German, follow them): ${wunsch}` : "",
-      mitPlan ? "Finish: use exactly the wall/floor surfaces and tile layout from the plan details, clean grout lines, same lighting as the original photo, no people, no text, no logos, no watermarks." : "Finish: new tiles and walls in a calm, contemporary style matching the products, clean grout lines, good natural lighting, no people, no text, no logos, no watermarks.",
+      mitPlan ? "Finish: use exactly the wall/floor surfaces and tile layout described above, clean grout lines, same lighting as the original photo, no people, no text, no logos, no watermarks." : "Finish: new tiles and walls in a calm, contemporary style matching the products, clean grout lines, good natural lighting, no people, no text, no logos, no watermarks.",
       "The result must look like a real photograph of a finished bathroom, not a 3D render. Final check before output: the framing, perspective and room shape must be identical to image #1.",
     ].filter(Boolean).join("\n");
 
@@ -208,7 +250,7 @@ Deno.serve(async (req) => {
     if (insErr) return json({ fehler: insErr.message }, 500);
 
     const { data: signed } = await admin.storage.from("bad-fotos").createSignedUrl(pfad, 3600);
-    return json({ bild: zeile, url: signed?.signedUrl });
+    return json({ bild: zeile, url: signed?.signedUrl, analyse });
   } catch (e) {
     return json({ fehler: e instanceof Error ? e.message : String(e) }, 500);
   }
