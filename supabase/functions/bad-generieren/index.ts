@@ -132,7 +132,7 @@ Deno.serve(async (req) => {
       if (r.ok) return json({ ok: true, modell: MODEL, hinweis: "Schlüssel gültig und Bildmodell erreichbar. Ob die Abrechnung aktiv ist, zeigt erst das erste erzeugte Bild." });
       return json({ ok: false, fehler: verstaendlich(r.status, await r.text()) }, 200);
     }
-    const { vorher_id, stufe, produkt_ids = [], bausteine = [], wunsch = "", aspect = "4:3", size = "1K" } = body;
+    const { vorher_id, stufe, produkt_ids = [], bausteine = [], wunsch = "", aspect = "4:3", size = "1K", plan_text = "", plan_bild = "" } = body;
     if (!vorher_id) return json({ fehler: "vorher_id fehlt" }, 400);
 
     const { data: vorher, error: vErr } = await admin.from("bad_bilder").select("*").eq("id", vorher_id).single();
@@ -141,6 +141,10 @@ Deno.serve(async (req) => {
     const { data: foto, error: fErr } = await admin.storage.from("bad-fotos").download(vorher.storage_pfad);
     if (fErr || !foto) return json({ fehler: "Foto konnte nicht geladen werden" }, 500);
     const images: Img[] = [{ mime: foto.type || "image/jpeg", data: toB64(await foto.arrayBuffer()) }];
+    // Grundriss aus dem 3D-Plan als verbindliche Vorgabe (Bild #2)
+    const mitPlan = typeof plan_text === "string" && plan_text.length > 20;
+    if (mitPlan && typeof plan_bild === "string" && plan_bild.length > 100 && plan_bild.length < 4_000_000) images.push({ mime: "image/png", data: plan_bild });
+    const planBildNr = mitPlan && images.length === 2 ? 2 : 0;
 
     const { data: produkte } = produkt_ids.length
       ? await admin.from("bad_produkte").select("*").in("id", produkt_ids)
@@ -172,12 +176,17 @@ Deno.serve(async (req) => {
       "You are a photorealistic bathroom renovation visualizer for a German plumbing company.",
       "Image #1 is a photo of the customer's CURRENT bathroom. Produce the SAME photo after a complete, professional renovation.",
       "STRICT RULES: keep the exact camera position, perspective, lens and framing; keep the room geometry, walls, ceiling height, sloped ceilings, windows (position, size, view), door and radiator positions unless told otherwise.",
-      "Place the new sanitary items at the positions where the corresponding old items are, unless the customer wish says otherwise.",
+      ...(mitPlan ? [
+        "BINDING PLANNING: the layout of the renovated bathroom is fixed by the planner." + (planBildNr ? ` Image #${planBildNr} is the TOP-VIEW FLOOR PLAN of the renovated bathroom; the red arrow marks where the photo (image #1) is taken from and the viewing direction. Use it only as a layout reference, never draw it into the result.` : ""),
+        "The result MUST match the plan: exactly the listed objects, each on the stated wall and in the same left-to-right order as seen from the camera, with the stated sizes and types. Old objects that are not in the plan must disappear. Where the plan differs from the old photo, the PLAN wins. Do not add any object that is not in the plan.",
+        "PLAN DETAILS:",
+        plan_text,
+      ] : ["Place the new sanitary items at the positions where the corresponding old items are, unless the customer wish says otherwise."]),
       "Install these products:",
       ...(zeilen.length ? zeilen : ["- modern white sanitary ceramics and chrome fittings"]),
       ...(bauZeilen.length ? ["Construction work (pre-walls built with a dry-construction installation system, all tiled to match):", ...bauZeilen] : []),
       wunsch ? `Customer wishes (German, follow them): ${wunsch}` : "",
-      "Finish: new tiles and walls in a calm, contemporary style matching the products, clean grout lines, good natural lighting, no people, no text, no logos, no watermarks.",
+      mitPlan ? "Finish: use exactly the wall/floor surfaces and tile layout from the plan details, clean grout lines, same lighting as the original photo, no people, no text, no logos, no watermarks." : "Finish: new tiles and walls in a calm, contemporary style matching the products, clean grout lines, good natural lighting, no people, no text, no logos, no watermarks.",
       "The result must look like a real photograph of a finished bathroom, not a 3D render.",
     ].filter(Boolean).join("\n");
 

@@ -1641,7 +1641,117 @@ function bindeFormular() {
   if (r.schraege) { $("p3sk").onchange = () => { r.schraege.kniestock = n("p3sk"); raumAend(); }; $("p3st").onchange = () => { r.schraege.tiefe = n("p3st"); raumAend(); }; }
 }
 
+
+/* ---------- Vorgabe für die Bild-KI (Foto-Entwurf) aus dem 3D-Plan ---------- */
+const KI_WAND = { weiss: "white matte tiles 30×60 cm, laid horizontally", hellgrau: "light grey large-format tiles 60×120 cm", beige: "warm sand-beige tiles 30×60 cm, laid horizontally", anthrazit: "anthracite large-format tiles 60×120 cm", gruen: "sage-green small tiles 7.5×30 cm" };
+const KI_BODEN = { eiche: "oak-look wood-plank porcelain floor tiles", beton: "concrete-grey floor tiles 60×60 cm", anthrazit: "anthracite floor tiles 60×60 cm", weiss: "white floor tiles 30×30 cm" };
+const KI_NAME = { wc: "TOILET", waschtisch: "BASIN", dusche: "SHOWER", wanne: "BATHTUB", vorwand: "PRE-WALL", heizkoerper: "RADIATOR", waschmaschine: "WASHING MACHINE", innenwand: "PARTITION" };
+function kiPlan(daten) {
+  const h = huelleAus(daten);
+  const neu = h.varianten.neu; if (!neu) return null;
+  const ist = h.varianten.ist;
+  const r = neu.raum, W = waende(r), poly = polygon(r);
+  const t0 = (r.tueren || [])[0], tw = t0 && W[t0.wand];
+  // Blick von der Tür in den Raum
+  let eye, n, rechts;
+  if (tw) { const u = clamp(t0.pos, 0, tw.len) + t0.breite / 2; eye = [tw.a[0] + tw.dir[0] * u, tw.a[1] + tw.dir[1] * u]; n = tw.n; }
+  else { eye = [r.laenge / 2, r.breite]; n = [0, -1]; }
+  rechts = [-n[1], n[0]];
+  const cm = v => Math.round(v * 100);
+  const maxTief = Math.max(...poly.map(q => (q[0] - eye[0]) * n[0] + (q[1] - eye[1]) * n[1]));
+  const lage = o => {
+    const { b } = achsen(o), rm = rueckMitte(o), d = [rm[0] - eye[0], rm[1] - eye[1]];
+    const tief = d[0] * n[0] + d[1] * n[1], seit = d[0] * rechts[0] + d[1] * rechts[1];
+    const bn = b[0] * n[0] + b[1] * n[1], br = b[0] * rechts[0] + b[1] * rechts[1];
+    let wand;
+    if (bn > 0.7) wand = `against the BACK wall (opposite the door), ${seit < -0.35 ? "on the left side" : seit > 0.35 ? "on the right side" : "in the middle"}`;
+    else if (bn < -0.7) wand = `against the DOOR wall (behind/next to the camera), ${seit < 0 ? "left of the door" : "right of the door"}`;
+    else {
+      const fern = Math.max(...ecken(o).map(q => (q[0] - eye[0]) * n[0] + (q[1] - eye[1]) * n[1]));
+      const seite = br > 0 ? "RIGHT" : "LEFT";
+      wand = fern > maxTief - 0.12 ? `in the BACK-${seite} corner (against the ${seite} wall and the back wall)` : `against the ${seite} wall, about ${Math.max(0, tief).toFixed(1).replace(".", ",")} m into the room from the door`;
+    }
+    return wand;
+  };
+  const besch = o => {
+    const g = `${cm(o.w)} × ${cm(o.d)} cm`;
+    switch (o.typ) {
+      case "wc": return `wall-hung toilet mounted on the pre-wall, seat height ${cm(mass(o, "ok"))} cm`;
+      case "waschtisch": return `wall-hung washbasin ${cm(o.w)} cm wide${o.opt.unterschrank === false ? ", WITHOUT vanity unit (free space underneath)" : " with vanity unit"}${o.opt.spiegel !== false ? ", mirror above it on the wall" : ""}`;
+      case "dusche": return `${o.opt.bodengleich !== false ? "floor-level walk-in shower (tiled floor, linear/point drain)" : "shower with flat shower tray"} ${g}, ${o.opt.abtrennung === "vorhang" ? "with a shower CURTAIN on a rod (no glass)" : o.opt.abtrennung === "keine" ? "without any screen" : "with a frameless clear glass panel"}`;
+      case "wanne": return `built-in bathtub ${g}`;
+      case "vorwand": return `tiled pre-wall ${cm(o.w)} cm wide, ${o.opt.hoch === "raum" ? "floor-to-ceiling" : `half height (${cm(mass(o, "h"))} cm) with a tiled shelf on top`}`;
+      case "heizkoerper": return o.opt.art === "platte" ? `white flat panel radiator ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `white towel-rail radiator ${cm(o.w)} cm wide, ${cm(mass(o, "h"))} cm high`;
+      case "waschmaschine": return "washing machine";
+      default: return TYPEN[o.typ]?.name || o.typ;
+    }
+  };
+  const g = neu.gestaltung || {};
+  const fl = g.fliesenhoehe === "dusche" ? "Tiles floor-to-ceiling ONLY inside the shower area and on the pre-wall(s). ALL other wall surfaces are smooth painted plaster in off-white — no tiles there." : g.fliesenhoehe === "120" ? "Wall tiles up to 1.20 m height on all walls, smooth painted off-white plaster above." : "Wall tiles floor-to-ceiling on all walls.";
+  const zeilen = neu.objekte.filter(o => o.typ !== "innenwand").map(o => `- ${KI_NAME[o.typ] || o.typ}: ${besch(o)}, ${lage(o)}.`);
+  neu.objekte.filter(o => o.typ === "innenwand").forEach(o => zeilen.push(`- PARTITION wall (${cm(o.d)} cm) dividing the room${(o.opt.durchgang || 0) > 0.2 ? ` with a wide opening of ${cm(o.opt.durchgang)} cm` : ""}.`));
+  const entfallen = [];
+  if (ist) {
+    const anz = (v, t) => v.objekte.filter(o => o.typ === t).length;
+    ["wanne", "dusche", "waschmaschine", "waschtisch", "wc"].forEach(t => { if (anz(ist, t) > anz(neu, t)) entfallen.push(`The old ${(KI_NAME[t] || t).toLowerCase()} is REMOVED completely — fill its place with tiled/plastered wall and floor.`); });
+    if (ist.objekte.some(o => o.typ === "innenwand" && !(o.opt.durchgang > 0.2)) && neu.objekte.some(o => o.typ === "innenwand" && o.opt.durchgang > 0.2)) entfallen.push("A wide opening is cut into the existing partition wall.");
+  }
+  const text = [
+    `Room: about ${r.laenge.toFixed(2).replace(".", ",")} × ${r.breite.toFixed(2).replace(".", ",")} m, ceiling height ${r.hoehe.toFixed(2).replace(".", ",")} m. Directions are given as seen from the door looking into the room (this is where the photo is taken from).`,
+    "Objects in the renovated bathroom (exactly these, nothing else):",
+    ...zeilen,
+    ...entfallen,
+    `Wall tiles: ${KI_WAND[g.wand] || "white matte tiles"}. ${fl}`,
+    `Floor: ${KI_BODEN[g.boden] || "neutral floor tiles"}. Fittings: ${g.armatur === "schwarz" ? "matte black" : "chrome"}. Furniture: ${({ eiche: "oak", weiss: "white", anthrazit: "anthracite" })[g.moebel] || "oak"}.`,
+  ].join("\n");
+  return { text, png: kiGrundriss(neu, eye, n) };
+}
+function kiGrundriss(p, eye, n) {
+  const r = p.raum, poly = polygon(r), xs = poly.map(q => q[0]), ys = poly.map(q => q[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), L = Math.max(...xs) - x0, B = Math.max(...ys) - y0;
+  const S = 1024, rand = 110, sk = Math.min((S - 2 * rand) / L, (S - 2 * rand) / B);
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  const P = (x, y) => [rand + (x - x0) * sk + (S - 2 * rand - L * sk) / 2, rand + (y - y0) * sk + (S - 2 * rand - B * sk) / 2];
+  g.fillStyle = "#fff"; g.fillRect(0, 0, S, S);
+  g.beginPath(); poly.forEach((q, i) => { const [a, b] = P(...q); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath();
+  g.fillStyle = "#f4f4f4"; g.fill(); g.lineWidth = 14; g.strokeStyle = "#111"; g.stroke();
+  const W = waende(r);
+  const loch = (w, u0, u1, farbe, txt) => {
+    const a = P(w.a[0] + w.dir[0] * u0, w.a[1] + w.dir[1] * u0), b = P(w.a[0] + w.dir[0] * u1, w.a[1] + w.dir[1] * u1);
+    g.lineWidth = 16; g.strokeStyle = farbe; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+    const m = [(a[0] + b[0]) / 2 - w.n[0] * 38, (a[1] + b[1]) / 2 - w.n[1] * 38];
+    g.fillStyle = farbe; g.font = "bold 26px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, ...m);
+  };
+  (r.tueren || []).forEach(t => { const w = W[t.wand]; if (w) loch(w, t.pos, Math.min(w.len, t.pos + t.breite), "#d33", "DOOR"); });
+  if (r.fenster && W[r.fenster.wand]) { const w = W[r.fenster.wand]; loch(w, r.fenster.pos, Math.min(w.len, r.fenster.pos + r.fenster.breite), "#2a7de1", "WINDOW"); }
+  const farben = { wc: "#ffffff", waschtisch: "#ffffff", dusche: "#cfe6f7", wanne: "#ffffff", vorwand: "#c9c9c9", heizkoerper: "#ffe2b8", innenwand: "#111", waschmaschine: "#ffffff" };
+  p.objekte.slice().sort((a, b) => (a.typ === "vorwand" ? -1 : 0) - (b.typ === "vorwand" ? -1 : 0)).forEach(o => {
+    const e = ecken(o).map(q => P(...q));
+    g.beginPath(); e.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); g.closePath();
+    g.fillStyle = farben[o.typ] || "#fff"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#333"; g.stroke();
+    if (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2) {
+      const { u } = achsen(o), dg = o.opt.durchgang, dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg));
+      const a = P(o.x + u[0] * (-o.w / 2 + dp), o.y + u[1] * (-o.w / 2 + dp)), b = P(o.x + u[0] * (-o.w / 2 + dp + dg), o.y + u[1] * (-o.w / 2 + dp + dg));
+      g.lineWidth = o.d * sk + 6; g.strokeStyle = "#f4f4f4"; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+    }
+    if (o.typ !== "innenwand") {
+      const m = P(o.x, o.y); g.fillStyle = "#111"; g.font = `bold ${o.typ === "vorwand" || o.typ === "heizkoerper" ? 18 : 24}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(KI_NAME[o.typ] || o.typ, m[0], m[1]);
+      if (o.typ === "dusche" && o.opt.abtrennung === "vorhang") { g.font = "18px sans-serif"; g.fillText("(curtain)", m[0], m[1] + 26); }
+    }
+  });
+  // Blickrichtung der Kamera
+  const ep = P(eye[0] - n[0] * 0.05, eye[1] - n[1] * 0.05), ziel = [ep[0] + n[0] * 120, ep[1] + n[1] * 120];
+  g.strokeStyle = "#d33"; g.fillStyle = "#d33"; g.lineWidth = 6; g.beginPath(); g.moveTo(...ep); g.lineTo(...ziel); g.stroke();
+  const ang = Math.atan2(n[1], n[0]); g.beginPath(); g.moveTo(...ziel); g.lineTo(ziel[0] - 26 * Math.cos(ang - 0.4), ziel[1] - 26 * Math.sin(ang - 0.4)); g.lineTo(ziel[0] - 26 * Math.cos(ang + 0.4), ziel[1] - 26 * Math.sin(ang + 0.4)); g.closePath(); g.fill();
+  g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.fillText("CAMERA VIEW", ziel[0] + n[0] * 34, ziel[1] + n[1] * 34);
+  g.fillStyle = "#333"; g.font = "22px sans-serif"; g.textAlign = "left"; g.fillText("Top view of the renovated bathroom (planning). Not to be drawn into the photo.", 20, S - 24);
+  return c.toDataURL("image/png").split(",")[1];
+}
+
 window.Plan3D = {
+  kiPlan,
   async zeige(box, c) {
     ctx = { ...c, box };
     box.innerHTML = `<p class="leise">3D-Plan wird geladen …</p>`;
