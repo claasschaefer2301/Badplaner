@@ -54,6 +54,9 @@ textarea{min-height:90px;resize:vertical}
 .foto{position:relative;border-radius:8px;overflow:hidden;border:3px solid transparent;cursor:pointer;background:var(--linie);aspect-ratio:4/3;padding:0}
 .foto img{width:100%;height:100%;object-fit:cover;display:block}
 .foto[aria-pressed="true"]{border-color:var(--blau)}
+.fotobox{position:relative}.fotobox .foto{width:100%}
+.weg{position:absolute;right:6px;top:6px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(20,28,52,.72);color:#fff;font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.weg:hover,.weg:focus-visible{background:#c2392b}
 .foto .marke{position:absolute;left:6px;top:6px;background:var(--blau);color:var(--weiss);font-size:.72rem;font-weight:600;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.06em}
 .layout{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
@@ -356,7 +359,7 @@ function renderProjekt(){
         <div class="vergleich"><img src="${S.urls[foto.storage_pfad]||""}" alt="Jetziges Bad"><span class="lbl" style="left:10px">Vorher</span></div>
         <p class="leise" style="margin:6px 0 0">Noch kein Entwurf für dieses Foto. Unten Ausstattung wählen und „Neues Bad erzeugen“ antippen.</p>`}</div>
       ${nachher.length ? `<div class="ergebnisse">
-        ${nachher.map(b=>`<button class="foto" data-nach="${b.id}"><img src="${S.urls[b.storage_pfad]||""}" alt="Nachher ${esc(b.stufe||"")}"><span class="marke">${esc(S.einst[b.stufe]?.bezeichnung||"nachher")}</span></button>`).join("")}
+        ${nachher.map(b=>`<div class="fotobox"><button class="foto" data-nach="${b.id}"><img src="${S.urls[b.storage_pfad]||""}" alt="Nachher ${esc(b.stufe||"")}"><span class="marke">${esc(S.einst[b.stufe]?.bezeichnung||"nachher")}</span></button><button class="weg" data-weg="${b.id}" aria-label="Entwurf löschen" title="Entwurf löschen">×</button></div>`).join("")}
       </div>` : ""}
     </section>` : ""}
 
@@ -365,7 +368,7 @@ function renderProjekt(){
         <div class="zeile" style="gap:8px"><label class="btn primär" for="kamera">Foto aufnehmen<input id="kamera" type="file" accept="image/*" capture="environment" hidden></label><label class="btn" for="galerie">Aus Galerie wählen<input id="galerie" type="file" accept="image/*" multiple hidden></label></div></div>
       <p class="leise" style="margin:0">Aus der Türecke fotografieren, Querformat, Licht an. Keine Personen im Bild.</p>
       <div class="fotos">
-        ${vorher.map(b=>`<button class="foto" data-id="${b.id}" aria-pressed="${b.id===S.auswahlFoto}"><img src="${S.urls[b.storage_pfad]||""}" alt="Vorher-Foto"><span class="marke">vorher</span></button>`).join("") || `<p class="leise">Noch keine Fotos.</p>`}
+        ${vorher.map(b=>`<div class="fotobox"><button class="foto" data-id="${b.id}" aria-pressed="${b.id===S.auswahlFoto}"><img src="${S.urls[b.storage_pfad]||""}" alt="Vorher-Foto"><span class="marke">vorher</span></button><button class="weg" data-weg="${b.id}" aria-label="Foto löschen" title="Foto löschen">×</button></div>`).join("") || `<p class="leise">Noch keine Fotos.</p>`}
       </div>
     </section>
 
@@ -427,6 +430,7 @@ function renderProjekt(){
   bindeKopf();
   ["kamera","galerie"].forEach(id => document.getElementById(id).onchange = ev => lade(()=>hochladen([...ev.target.files])));
   app.querySelectorAll(".foto[data-id]").forEach(b=>b.onclick=()=>{ S.auswahlFoto=b.dataset.id; render(); });
+  app.querySelectorAll("[data-weg]").forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); loescheBild(b.dataset.weg); });
   if(!foto) return;
   app.querySelectorAll(".stufe").forEach(b=>b.onclick=()=>{ S.stufe=b.dataset.st; render(); });
   app.querySelectorAll("[data-pid]").forEach(c=>c.onchange=()=>{ const set=S.haken[st]; c.checked?set.add(c.dataset.pid):set.delete(c.dataset.pid); render(); });
@@ -474,6 +478,24 @@ async function hochladen(files){
     S.auswahlFoto = data.id;
   }
   await ladeBilder(); render();
+}
+
+async function loescheBild(id){
+  const bild = S.bilder.find(b=>b.id===id); if(!bild || S.busy) return;
+  const kinder = bild.art==="vorher" ? S.bilder.filter(b=>b.vorher_id===id) : [];
+  const frage = bild.art==="vorher"
+    ? (kinder.length ? `Dieses Foto und die ${kinder.length} daraus erzeugten Entwürfe löschen?` : "Dieses Foto löschen?")
+    : "Diesen Entwurf löschen?";
+  if(!window.confirm(frage)) return;
+  lade(async()=>{
+    const pfade = [bild, ...kinder].map(b=>b.storage_pfad).filter(Boolean);
+    const { error } = await sb.from("bad_bilder").delete().eq("id", id);
+    if(error) throw error;
+    if(pfade.length) await sb.storage.from("bad-fotos").remove(pfade);
+    if(S.auswahlFoto===id) S.auswahlFoto=null;
+    if(S.zeigeNach===id || kinder.some(k=>k.id===S.zeigeNach)) S.zeigeNach=null;
+    await ladeBilder(); render();
+  });
 }
 
 async function erzeuge(stufen){
