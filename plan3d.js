@@ -901,7 +901,7 @@ class Renderer {
     const w = Math.max(1, Math.round(c.clientWidth * dpr)), h = Math.max(1, Math.round(c.clientHeight * dpr));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     gl.viewport(0, 0, w, h);
-    gl.clearColor(0.957, 0.969, 0.988, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const { e, z } = this.augen();
     const fov = this.cam.modus === "orbit" ? 0.75 : 1.15;
     const VP = mul(persp(fov, w / h, 0.05, 60), lookAt(e, z, [0, 1, 0]));
