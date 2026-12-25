@@ -466,36 +466,72 @@ const FS = `#version 300 es
 precision highp float;
 in vec3 vPos; in vec3 vNor; in vec2 vUv;
 uniform vec3 uColor; uniform vec3 uGrout; uniform vec2 uTile; uniform int uMode; uniform float uAlpha; uniform float uSpec; uniform vec3 uCam;
+uniform vec4 uWalls[24]; uniform int uNW; uniform float uH; uniform vec4 uWin; uniform vec3 uWinN;
 out vec4 o;
 float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
 void main(){
-  vec3 c=uColor; float a=uAlpha;
-  if(uMode==1){ // Fliese
+  vec3 c=uColor; float a=uAlpha; float kante=1.0;
+  if(uMode==1){ // Fliese mit Fuge und leichter Kantenschattierung
     vec2 t=vUv/uTile; vec2 f=fract(t); vec2 g=min(f,1.0-f)*uTile;
-    float fu=1.0-smoothstep(0.0012,0.0032,min(g.x,g.y));
-    c=mix(c*(0.97+0.05*h21(floor(t))),uGrout,fu);
+    float m=min(g.x,g.y);
+    float fu=1.0-smoothstep(0.0012,0.0032,m);
+    kante=0.93+0.07*smoothstep(0.003,0.012,m);
+    c=mix(c*(0.96+0.06*h21(floor(t))),uGrout,fu);
   } else if(uMode==2){ // Holzdielen
     vec2 t=vUv/vec2(1.20,0.20); t.x+=h21(vec2(floor(t.y),3.0))*0.9;
     vec2 f=fract(t); vec2 cell=floor(t);
-    float v=0.85+0.22*h21(cell); float grain=0.04*sin(vUv.x*55.0+h21(cell)*20.0+sin(vUv.y*90.0)*1.5);
+    float v=0.85+0.22*h21(cell); float grain=0.05*sin(vUv.x*55.0+h21(cell)*20.0+sin(vUv.y*90.0)*1.5)+0.02*sin(vUv.x*210.0+h21(cell)*7.0);
     c=c*(v+grain);
     float fu=1.0-smoothstep(0.002,0.004,min(min(f.y,1.0-f.y)*0.20,min(f.x,1.0-f.x)*1.20));
     c=mix(c,c*0.55,fu);
   } else if(uMode==4){ // Kontaktschatten
-    float d=length(vUv-0.5)*2.0; a=uAlpha*(1.0-smoothstep(0.35,1.0,d)); c=vec3(0.0);
-    o=vec4(c,a); return;
+    float d=length(vUv-0.5)*2.0; a=uAlpha*(1.0-smoothstep(0.30,1.0,d)); c=vec3(0.0);
+    o=vec4(c,a*1.15); return;
   }
+  if(max(c.r,max(c.g,c.b))>1.05){ o=vec4(min(c,vec3(1.0)),a); return; } // selbstleuchtend (LED, Decke)
   vec3 n=normalize(vNor); if(!gl_FrontFacing) n=-n;
+  vec3 V=normalize(uCam-vPos);
+  vec3 lin=pow(max(c,vec3(0.0)),vec3(2.2));
+
+  // Umgebungsverdeckung an Raumkanten (Boden, Decke, Wandecken)
+  vec2 p=vPos.xz; float dW=10.0;
+  for(int i=0;i<24;i++){ if(i>=uNW) break;
+    vec2 A=uWalls[i].xy, B=uWalls[i].zw, ab=B-A; float tt=clamp(dot(p-A,ab)/max(dot(ab,ab),1e-5),0.0,1.0);
+    vec2 en=normalize(vec2(-ab.y,ab.x));
+    if(abs(n.y)<0.5 && abs(dot(n.xz,en))>0.9) continue;
+    dW=min(dW,length(p-(A+ab*tt)));
+  }
+  float ao;
+  if(n.y>0.5 && vPos.y<0.02) ao=mix(0.42,1.0,smoothstep(0.0,0.55,dW));
+  else ao=(0.55+0.45*smoothstep(0.0,0.5,vPos.y))*(0.75+0.25*smoothstep(0.0,0.4,uH-vPos.y))*(0.6+0.4*smoothstep(0.0,0.45,dW));
+
+  // Licht: Himmel/Boden-Umgebung, gerichtetes Hauptlicht, Fensterlicht
   vec3 L=normalize(vec3(0.35,1.0,0.55));
   float hemi=0.5+0.5*n.y;
-  vec3 amb=mix(vec3(0.56,0.55,0.53),vec3(0.86,0.88,0.91),hemi);
+  vec3 amb=mix(vec3(0.27,0.25,0.23),vec3(0.60,0.62,0.66),hemi);
   float dif=max(dot(n,L),0.0)*0.42;
-  vec3 V=normalize(uCam-vPos); vec3 H=normalize(L+V);
-  float sp=pow(max(dot(n,H),0.0),uSpec>0.6?60.0:20.0)*uSpec*0.55;
-  float ao=0.82+0.18*smoothstep(0.0,0.35,vPos.y);
-  vec3 col=c*(amb+dif)*ao+vec3(sp);
-  if(uMode==3){ float fr=pow(1.0-max(dot(n,V),0.0),2.0); col=mix(col,vec3(1.0),fr*0.5); a=uAlpha+fr*0.25; }
-  o=vec4(pow(col,vec3(0.95)),a);
+  vec3 licht=amb+vec3(dif);
+  if(uWin.w>0.5){
+    vec3 wl=uWin.xyz-vPos; float dist=length(wl); vec3 ld=wl/max(dist,1e-3);
+    float vorn=step(0.0,dot(vPos-uWin.xyz,uWinN)+0.02);
+    float durch=max(dot(-ld,uWinN),0.0);
+    licht+=vec3(1.0,0.96,0.88)*max(dot(n,ld),0.0)*durch*vorn*1.25/(1.0+dist*dist*0.45);
+  }
+  vec3 col=lin*licht*ao*kante;
+
+  // Glanz und Spiegelungen
+  vec3 H=normalize(L+V);
+  float sp=pow(max(dot(n,H),0.0),uSpec>0.6?90.0:28.0)*uSpec*0.6;
+  float fr=pow(1.0-max(dot(n,V),0.0),5.0);
+  vec3 R=reflect(-V,n);
+  vec3 env=mix(vec3(0.16,0.15,0.14),vec3(0.95,0.96,0.98),smoothstep(-0.3,0.7,R.y));
+  if(uSpec>0.6 && uMode!=3) col=mix(col,env*mix(vec3(1.0),lin*1.6,0.35),0.6)*ao;
+  else col+=env*fr*uSpec*0.35*ao;
+  col+=vec3(sp)*ao;
+  if(uMode==3){ col=mix(col,env,fr*0.6); a=uAlpha+fr*0.3; }
+  col=aces(col*1.05);
+  o=vec4(pow(col,vec3(1.0/2.2)),a);
 }`;
 
 class Mesh {
@@ -847,7 +883,10 @@ function baueSzene(plan, ansicht) {
     const TS = (x, y, z) => [sp[0] + x, y, sp[1] + z]; TS.dir = (x, y, z) => [x, y, z];
     box(M({ color: hex("#6b7280"), mode: 0, alpha: 0.45, transparent: true, spec: 0 }), TS, -0.12, 0, -0.12, 0.12, r.hoehe, 0.12);
   }
-  return { meshes, netz };
+  const lw = W.map(w => [w.a[0], w.a[1], w.b ? w.b[0] : w.a[0] + w.dir[0] * w.len, w.b ? w.b[1] : w.a[1] + w.dir[1] * w.len]);
+  let win = [0, 0, 0, 0], winN = [0, 0, 1];
+  if (r.fenster && W[r.fenster.wand]) { const w = W[r.fenster.wand], u = r.fenster.pos + r.fenster.breite / 2; win = [w.a[0] + w.dir[0] * u, (r.fenster.bruestung || 1.1) + (r.fenster.hoehe || 1) / 2, w.a[1] + w.dir[1] * u, 1]; winN = [w.n[0], 0, w.n[1]]; }
+  return { meshes, netz, raum: { walls: lw, h: r.hoehe, win, winN } };
 }
 
 /* Matrizen */
@@ -870,13 +909,15 @@ class Renderer {
     const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     this.p = p; this.u = {};
-    ["uVP", "uColor", "uGrout", "uTile", "uMode", "uAlpha", "uSpec", "uCam"].forEach(n => this.u[n] = gl.getUniformLocation(p, n));
+    ["uVP", "uColor", "uGrout", "uTile", "uMode", "uAlpha", "uSpec", "uCam", "uWalls", "uNW", "uH", "uWin", "uWinN"].forEach(n => this.u[n] = gl.getUniformLocation(p, n));
+    this.raum = { walls: [], h: 2.5, win: [0, 0, 0, 0], winN: [0, 0, 1] };
     this.a = { pos: gl.getAttribLocation(p, "aPos"), nor: gl.getAttribLocation(p, "aNor"), uv: gl.getAttribLocation(p, "aUv") };
     this.objs = [];
     this.cam = { modus: "orbit", yaw: -0.75, pitch: 0.85, dist: 6, ziel: [1.4, 0.9, 1.1], pos: [1, 1.6, 2], blick: 0, neig: -0.1 };
   }
-  setze(meshes) {
+  setze(meshes, raum) {
     const gl = this.gl;
+    if (raum) this.raum = raum;
     this.objs.forEach(o => { gl.deleteVertexArray(o.vao); o.bufs.forEach(b => gl.deleteBuffer(b)); });
     this.objs = meshes.filter(m => m.p.length).map(m => {
       const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
@@ -908,6 +949,9 @@ class Renderer {
     gl.useProgram(this.p);
     gl.uniformMatrix4fv(this.u.uVP, false, new Float32Array(VP));
     gl.uniform3fv(this.u.uCam, e);
+    const rw = this.raum, wa = new Float32Array(96); rw.walls.slice(0, 24).forEach((w, i) => wa.set(w, i * 4));
+    gl.uniform4fv(this.u.uWalls, wa); gl.uniform1i(this.u.uNW, Math.min(24, rw.walls.length)); gl.uniform1f(this.u.uH, rw.h);
+    gl.uniform4fv(this.u.uWin, rw.win); gl.uniform3fv(this.u.uWinN, rw.winN);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     const draw = o => {
@@ -1109,7 +1153,7 @@ function normalisiere(p) {
 function neuZeichnen3D() {
   if (!renderer) return;
   szene = baueSzene(plan, ansicht);
-  renderer.setze(szene.meshes);
+  renderer.setze(szene.meshes, szene.raum);
   frame();
 }
 function frame() {
