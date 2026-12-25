@@ -974,6 +974,114 @@ async function lade(projekt) {
   try { const l = localStorage.getItem("badplan_" + projekt.id); if (l) return huelleAus(JSON.parse(l)); } catch (_) { }
   return huelleAus(null);
 }
+/* ---------- Handskizze einlesen ---------- */
+let skizze = null;   // { laeuft, fehler, layouts:[{name, plan, png}], notes, assumptions }
+function skizzeBox() {
+  if (!skizze) return "";
+  if (skizze.laeuft) return `<section class="karte stapel"><h2 style="margin:0">Handskizze wird gelesen …</h2><p class="leise" style="margin:0">Gemini wertet Raumform, Maße, Türen, Fenster und Objekte aus. Das dauert meist 20 bis 60 Sekunden.</p></section>`;
+  if (skizze.fehler) return `<section class="karte stapel"><div class="fehler">${esc(skizze.fehler)}</div><div><button class="btn klein" data-skizze="weg">Schließen</button></div></section>`;
+  const L = skizze.layouts, zwei = L.length >= 2;
+  const titel = l => l.ziel === "ist" ? "Vorher" : l.ziel === "neu" ? "Nachher" : "Grundriss";
+  return `<section class="karte stapel">
+    <h2 style="margin:0">Aus der Handskizze erkannt</h2>
+    <div class="zeile" style="gap:12px;align-items:flex-start;flex-wrap:wrap">
+      ${L.map((l, i) => `<figure style="margin:0;flex:1 1 240px;max-width:360px"><img src="data:image/png;base64,${l.png}" alt="Erkannter Grundriss ${titel(l)}" style="width:100%;border:1px solid var(--linie);border-radius:8px;background:#fff"><figcaption class="leise">${titel(l)}: ${fmtM(l.plan.raum.laenge)} × ${fmtM(l.plan.raum.breite)}, ${l.plan.objekte.length} Objekte</figcaption>
+        <div class="zeile" style="gap:6px;margin-top:6px"><button class="btn klein" data-skizze="ist" data-i="${i}">Als Vorher übernehmen</button><button class="btn klein" data-skizze="neu" data-i="${i}">Als Nachher übernehmen</button></div></figure>`).join("")}
+    </div>
+    ${skizze.assumptions?.length || skizze.notes?.length ? `<details><summary class="leise">Annahmen und nicht zugeordnete Notizen (${(skizze.assumptions?.length || 0) + (skizze.notes?.length || 0)})</summary><ul class="leise" style="margin:4px 0 0;padding-left:18px">${[...(skizze.assumptions || []), ...(skizze.notes || [])].map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}
+    <div class="zeile" style="gap:8px">${zwei ? `<button class="btn primär" data-skizze="beide">Vorher und Nachher übernehmen</button>` : ""}<button class="btn klein text" data-skizze="weg">Verwerfen</button></div>
+    <p class="leise" style="margin:0">Übernehmen ersetzt die jeweilige Variante. Maße danach im Grundriss prüfen und korrigieren.</p>
+  </section>`;
+}
+function skizzeZuPlan(l, alt) {
+  const num = v => Number(String(v).replace(",", "."));
+  let pk = (l.room?.points || []).map(q => [num(q[0]), num(q[1])]).filter(q => isFinite(q[0]) && isFinite(q[1]));
+  if (pk.length < 3) return null;
+  const mx = Math.min(...pk.map(q => q[0])), my = Math.min(...pk.map(q => q[1]));
+  const sh = q => [r2(num(q[0]) - mx), r2(num(q[1]) - my)];
+  pk = pk.map(sh);
+  if (flaeche(pk) < 0) pk.reverse();
+  const raum = { ...standardPlan().raum, form: "frei", punkte: pk, laenge: Math.max(...pk.map(q => q[0])), breite: Math.max(...pk.map(q => q[1])), hoehe: num(l.room?.height) > 1.8 ? num(l.room.height) : 2.5, tueren: [], fenster: null, schraege: null };
+  const W = waende(raum);
+  const aufWand = (a, b) => {
+    let best = null;
+    W.forEach(w => {
+      const pr = q => (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1];
+      const ab = q => Math.abs((q[0] - w.a[0]) * w.n[0] + (q[1] - w.a[1]) * w.n[1]);
+      const u0 = pr(a), u1 = pr(b);
+      const aus = Math.max(0, -Math.min(u0, u1)) + Math.max(0, Math.max(u0, u1) - w.len);
+      const f = ab(a) + ab(b) + aus * 2;
+      if (!best || f < best.f) best = { f, w, u0: Math.max(0, Math.min(u0, u1)), u1: Math.min(w.len, Math.max(u0, u1)) };
+    });
+    return best && best.u1 - best.u0 > 0.2 ? { wand: best.w.i, pos: r2(best.u0), breite: r2(best.u1 - best.u0) } : null;
+  };
+  (l.doors || []).forEach(t => { if (t.from && t.to) { const o = aufWand(sh(t.from), sh(t.to)); if (o) raum.tueren.push(o); } });
+  const f0 = (l.windows || [])[0];
+  if (f0?.from && f0?.to) { const o = aufWand(sh(f0.from), sh(f0.to)); if (o) raum.fenster = { ...o, bruestung: num(f0.sill) > 0 ? num(f0.sill) : 1.1, hoehe: 1.0 }; }
+  const ROT = { oben: 0, rechts: 90, unten: 180, links: 270 };
+  const objekte = [];
+  (l.objects || []).forEach((o, i) => {
+    const typ = TYPEN[o.type] ? o.type : null; if (!typ) return;
+    const t = TYPEN[typ], op = o.options || {};
+    const c = sh([o.x, o.y]);
+    let rot = ROT[o.wall] ?? 0;
+    if (typ === "innenwand") rot = o.wall === "links" || o.wall === "rechts" ? 90 : 0;
+    const ob = { id: "s" + i + Math.random().toString(36).slice(2, 6), typ, x: c[0], y: c[1], rot, w: num(o.w) > 0.05 ? r2(num(o.w)) : t.w, d: num(o.d) > 0.02 ? r2(num(o.d)) : t.d, opt: {}, mass: {} };
+    if (typ === "dusche") { if (op.bodengleich != null) ob.opt.bodengleich = !!op.bodengleich; if (op.abtrennung) ob.opt.abtrennung = op.abtrennung; }
+    if (typ === "waschtisch" && op.unterschrank != null) ob.opt.unterschrank = !!op.unterschrank;
+    if (typ === "heizkoerper") { ob.opt.art = op.art === "platte" ? "platte" : "bad"; if (ob.opt.art === "platte") ob.mass = { h: 60, uk: 15 }; }
+    if (typ === "vorwand") ob.opt.hoch = op.hoch === "raum" ? "raum" : "halb";
+    if (typ === "innenwand" && num(op.durchgang) > 0.2) ob.opt.durchgang = num(op.durchgang);
+    objekte.push(ob);
+  });
+  // Strang: hinter dem WC, sonst Wand A
+  let strang = { wand: 0, pos: 0.3 };
+  const wc = objekte.find(o => o.typ === "wc");
+  if (wc) { const rm = rueckMitte(wc); let best = null; W.forEach(w => { const u = (rm[0] - w.a[0]) * w.dir[0] + (rm[1] - w.a[1]) * w.dir[1], d = Math.abs((rm[0] - w.a[0]) * w.n[0] + (rm[1] - w.a[1]) * w.n[1]); if (u >= 0 && u <= w.len && (!best || d < best.d)) best = { d, wand: w.i, pos: r2(clamp(u, 0.05, w.len - 0.05)) }; }); if (best) strang = { wand: best.wand, pos: best.pos }; }
+  const p = normalisiere({ ...standardPlan(), raum, objekte, strang, gestaltung: { ...(alt?.gestaltung || standardPlan().gestaltung) }, stufe: alt?.stufe || "komfort" });
+  p.notizen = { ...(p.notizen || {}), text: "Aus Handskizze übernommen – Maße vor Ort prüfen." };
+  return p;
+}
+async function skizzeEinlesen(datei) {
+  skizze = { laeuft: true }; zeigeSkizze();
+  try {
+    const bild = await new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(datei);
+      img.onload = () => { const s = Math.min(1, 2000 / Math.max(img.width, img.height)); const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.9).split(",")[1]); };
+      img.onerror = () => rej(new Error("Das Bild konnte nicht gelesen werden."));
+      img.src = url;
+    });
+    const { data, error } = await ctx.sb.functions.invoke("bad-skizze", { body: { bild, mime: "image/jpeg" } });
+    if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.fehler) m = j.fehler; } catch (_) { } throw new Error(m); }
+    if (!data?.ok) throw new Error(data?.fehler || "Die Skizze konnte nicht ausgelesen werden.");
+    const layouts = [];
+    data.layouts.forEach(l => {
+      const n = String(l.name || "").toLowerCase();
+      const ziel = /vor|ist|bestand/.test(n) ? "ist" : /nach|neu|plan/.test(n) && data.layouts.length > 1 ? "neu" : "";
+      const pl = skizzeZuPlan(l, huelle.varianten[ziel || huelle.aktiv]);
+      if (!pl) return;
+      const W = waende(pl.raum), t0 = pl.raum.tueren[0], tw = t0 && W[t0.wand];
+      const eye = tw ? [tw.a[0] + tw.dir[0] * (t0.pos + t0.breite / 2), tw.a[1] + tw.dir[1] * (t0.pos + t0.breite / 2)] : [pl.raum.laenge / 2, pl.raum.breite];
+      layouts.push({ ziel, plan: pl, png: kiGrundriss(pl, eye, tw ? tw.n : [0, -1], true) });
+    });
+    if (!layouts.length) throw new Error("In der Skizze wurde kein Grundriss erkannt. Bitte gerade von oben, gut beleuchtet und formatfüllend fotografieren.");
+    skizze = { layouts, notes: data.notes || [], assumptions: data.assumptions || [] };
+  } catch (e) { skizze = { fehler: "Handskizze: " + (e.message || e) }; }
+  zeigeSkizze();
+}
+function zeigeSkizze() { const b = document.getElementById("p3skizzeBox"); if (b) { b.innerHTML = skizzeBox(); bindeSkizze(); b.scrollIntoView({ behavior: "smooth", block: "start" }); } }
+function bindeSkizze() {
+  document.querySelectorAll("[data-skizze]").forEach(btn => btn.onclick = () => {
+    const a = btn.dataset.skizze;
+    if (a === "weg") { skizze = null; zeigeSkizze(); return; }
+    const nimm = (l, k) => { const notiz = [...(skizze.assumptions || [])].slice(0, 8).join(" · "); l.plan.notizen.text = "Aus Handskizze übernommen – Maße vor Ort prüfen." + (notiz ? " Annahmen: " + notiz : ""); huelle.varianten[k] = l.plan; };
+    if (a === "beide") { const v = skizze.layouts.find(l => l.ziel === "ist") || skizze.layouts[0], n = skizze.layouts.find(l => l.ziel === "neu") || skizze.layouts[1]; nimm(v, "ist"); nimm(n, "neu"); huelle.aktiv = "neu"; }
+    else { nimm(skizze.layouts[Number(btn.dataset.i)], a); huelle.aktiv = a; }
+    plan = huelle.varianten[huelle.aktiv]; auswahl = null; skizze = null;
+    status = "Grundriss aus der Skizze übernommen – bitte Maße prüfen"; speichere(); zeichneSeite(); zeigeStatus();
+  });
+}
+
 function wechsleVariante(k) {
   if (!huelle.varianten[k]) {
     const quelle = huelle.varianten[k === "ist" ? "neu" : "ist"];
@@ -1361,10 +1469,12 @@ function html() {
   if (nur) ansicht = "kunde";
   const inst = ansicht === "installateur";
   return `
+  ${nur ? "" : `<div id="p3skizzeBox">${skizzeBox()}</div>`}
   <section class="karte stapel bildbuehne" style="padding:10px">
     <div class="p3leiste">
       <div class="p3umschalter p3var" role="group" aria-label="Variante">
         ${[["ist", "Vorher"], ["neu", "Nachher"]].filter(([k]) => !nur || huelle.varianten[k]).map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
+        ${nur ? "" : `<label class="btn klein" for="p3skizzeDatei" title="Foto einer Handskizze einlesen">Aus Handskizze …<input type="file" id="p3skizzeDatei" accept="image/*" hidden></label>`}
       </div>
       ${nur ? "" : `<div class="p3umschalter" role="group" aria-label="Ansicht">
         <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
@@ -1573,6 +1683,8 @@ function bindeFormular() {
   const $ = id => document.getElementById(id);
   const r = plan.raum;
   document.querySelectorAll("[data-variante]").forEach(b => b.onclick = () => { if (b.dataset.variante !== huelle.aktiv) wechsleVariante(b.dataset.variante); });
+  if ($("p3skizzeDatei")) $("p3skizzeDatei").onchange = e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) skizzeEinlesen(f); };
+  bindeSkizze();
   if ($("p3bf")) $("p3bf").onchange = e => { const v = e.target.value; plan.barrierefrei = v === "aus" ? false : v; setTimeout(() => aktualisiere({ panel: true }), 0); };
   document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
   document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
@@ -1707,7 +1819,8 @@ function kiPlan(daten) {
   ].join("\n");
   return { text, png: kiGrundriss(neu, eye, n) };
 }
-function kiGrundriss(p, eye, n) {
+function kiGrundriss(p, eye, n, de = false) {
+  const NAME = de ? { wc: "WC", waschtisch: "WASCHTISCH", dusche: "DUSCHE", wanne: "WANNE", vorwand: "VORWAND", heizkoerper: "HK", waschmaschine: "WM", innenwand: "WAND" } : KI_NAME;
   const r = p.raum, poly = polygon(r), xs = poly.map(q => q[0]), ys = poly.map(q => q[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), L = Math.max(...xs) - x0, B = Math.max(...ys) - y0;
   const S = 1024, rand = 110, sk = Math.min((S - 2 * rand) / L, (S - 2 * rand) / B);
@@ -1724,8 +1837,8 @@ function kiGrundriss(p, eye, n) {
     const m = [(a[0] + b[0]) / 2 - w.n[0] * 38, (a[1] + b[1]) / 2 - w.n[1] * 38];
     g.fillStyle = farbe; g.font = "bold 26px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, ...m);
   };
-  (r.tueren || []).forEach(t => { const w = W[t.wand]; if (w) loch(w, t.pos, Math.min(w.len, t.pos + t.breite), "#d33", "DOOR"); });
-  if (r.fenster && W[r.fenster.wand]) { const w = W[r.fenster.wand]; loch(w, r.fenster.pos, Math.min(w.len, r.fenster.pos + r.fenster.breite), "#2a7de1", "WINDOW"); }
+  (r.tueren || []).forEach(t => { const w = W[t.wand]; if (w) loch(w, t.pos, Math.min(w.len, t.pos + t.breite), "#d33", de ? "TÜR" : "DOOR"); });
+  if (r.fenster && W[r.fenster.wand]) { const w = W[r.fenster.wand]; loch(w, r.fenster.pos, Math.min(w.len, r.fenster.pos + r.fenster.breite), "#2a7de1", de ? "FENSTER" : "WINDOW"); }
   const farben = { wc: "#ffffff", waschtisch: "#ffffff", dusche: "#cfe6f7", wanne: "#ffffff", vorwand: "#c9c9c9", heizkoerper: "#ffe2b8", innenwand: "#111", waschmaschine: "#ffffff" };
   p.objekte.slice().sort((a, b) => (a.typ === "vorwand" ? -1 : 0) - (b.typ === "vorwand" ? -1 : 0)).forEach(o => {
     const e = ecken(o).map(q => P(...q));
@@ -1738,16 +1851,22 @@ function kiGrundriss(p, eye, n) {
     }
     if (o.typ !== "innenwand") {
       const m = P(o.x, o.y); g.fillStyle = "#111"; g.font = `bold ${o.typ === "vorwand" || o.typ === "heizkoerper" ? 18 : 24}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-      g.fillText(KI_NAME[o.typ] || o.typ, m[0], m[1]);
-      if (o.typ === "dusche" && o.opt.abtrennung === "vorhang") { g.font = "18px sans-serif"; g.fillText("(curtain)", m[0], m[1] + 26); }
+      g.fillText(NAME[o.typ] || o.typ, m[0], m[1]);
+      if (o.typ === "dusche" && o.opt.abtrennung === "vorhang") { g.font = "18px sans-serif"; g.fillText(de ? "(Vorhang)" : "(curtain)", m[0], m[1] + 26); }
+      if (de && o.typ !== "vorwand" && o.typ !== "heizkoerper") { g.font = "18px sans-serif"; g.fillStyle = "#555"; g.fillText(`${Math.round(o.w * 100)} × ${Math.round(o.d * 100)}`, m[0], m[1] + (o.typ === "dusche" && o.opt.abtrennung === "vorhang" ? 50 : 26)); }
     }
   });
   // Blickrichtung der Kamera
   const ep = P(eye[0] - n[0] * 0.05, eye[1] - n[1] * 0.05), ziel = [ep[0] + n[0] * 120, ep[1] + n[1] * 120];
   g.strokeStyle = "#d33"; g.fillStyle = "#d33"; g.lineWidth = 6; g.beginPath(); g.moveTo(...ep); g.lineTo(...ziel); g.stroke();
   const ang = Math.atan2(n[1], n[0]); g.beginPath(); g.moveTo(...ziel); g.lineTo(ziel[0] - 26 * Math.cos(ang - 0.4), ziel[1] - 26 * Math.sin(ang - 0.4)); g.lineTo(ziel[0] - 26 * Math.cos(ang + 0.4), ziel[1] - 26 * Math.sin(ang + 0.4)); g.closePath(); g.fill();
-  g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.fillText("CAMERA VIEW", ziel[0] + n[0] * 34, ziel[1] + n[1] * 34);
-  g.fillStyle = "#333"; g.font = "22px sans-serif"; g.textAlign = "left"; g.fillText("Top view of the renovated bathroom (planning). Not to be drawn into the photo.", 20, S - 24);
+  if (!de) {
+    g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.fillText("CAMERA VIEW", ziel[0] + n[0] * 34, ziel[1] + n[1] * 34);
+    g.fillStyle = "#333"; g.font = "22px sans-serif"; g.textAlign = "left"; g.fillText("Top view of the renovated bathroom (planning). Not to be drawn into the photo.", 20, S - 24);
+  } else {
+    g.fillStyle = "#333"; g.font = "22px sans-serif"; g.textAlign = "left";
+    g.fillText(`Raum ca. ${(p.raum.laenge).toFixed(2).replace(".", ",")} × ${(p.raum.breite).toFixed(2).replace(".", ",")} m (Innenmaß, aus der Skizze)`, 20, S - 24);
+  }
   return c.toDataURL("image/png").split(",")[1];
 }
 
@@ -1761,6 +1880,6 @@ window.Plan3D = {
     zeichneSeite();
   },
   // für Tests
-  _intern: { barrierePruefung, polygon, waende, leitungen, einrasten, standardPlan, achsmasse, hinweise, platziere, frei, neuEinrasten, ecken, ueberlappen },
+  _intern: { skizzeZuPlan, barrierePruefung, polygon, waende, leitungen, einrasten, standardPlan, achsmasse, hinweise, platziere, frei, neuEinrasten, ecken, ueberlappen },
 };
 })();
