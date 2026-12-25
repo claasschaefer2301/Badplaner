@@ -985,7 +985,7 @@ function skizzeBox() {
   return `<section class="karte stapel">
     <h2 style="margin:0">Aus der Handskizze erkannt</h2>
     <div class="zeile" style="gap:12px;align-items:flex-start;flex-wrap:wrap">
-      ${L.map((l, i) => `<figure style="margin:0;flex:1 1 240px;max-width:360px"><img src="data:image/png;base64,${l.png}" alt="Erkannter Grundriss ${titel(l)}" style="width:100%;border:1px solid var(--linie);border-radius:8px;background:#fff"><figcaption class="leise">${titel(l)}: ${fmtM(l.plan.raum.laenge)} × ${fmtM(l.plan.raum.breite)}, ${l.plan.objekte.length} Objekte</figcaption>
+      ${L.map((l, i) => `<figure style="margin:0;flex:1 1 240px;max-width:360px"><img src="data:image/png;base64,${l.png}" alt="Erkannter Grundriss ${titel(l)}" style="width:100%;border:1px solid var(--linie);border-radius:2px;background:#fff"><figcaption class="leise">${titel(l)}: ${fmtM(l.plan.raum.laenge)} × ${fmtM(l.plan.raum.breite)}, ${l.plan.objekte.length} Objekte</figcaption>
         <div class="zeile" style="gap:6px;margin-top:6px"><button class="btn klein" data-skizze="ist" data-i="${i}">Als Vorher übernehmen</button><button class="btn klein" data-skizze="neu" data-i="${i}">Als Nachher übernehmen</button></div></figure>`).join("")}
     </div>
     ${skizze.assumptions?.length || skizze.notes?.length ? `<details><summary class="leise">Annahmen und nicht zugeordnete Notizen (${(skizze.assumptions?.length || 0) + (skizze.notes?.length || 0)})</summary><ul class="leise" style="margin:4px 0 0;padding-left:18px">${[...(skizze.assumptions || []), ...(skizze.notes || [])].map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}
