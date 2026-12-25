@@ -1848,7 +1848,15 @@ function kiPlan(daten) {
       case "waschtisch": return `wall-hung washbasin ${cm(o.w)} cm wide${o.opt.unterschrank === false ? ", WITHOUT vanity unit (free space underneath)" : " with vanity unit"}${o.opt.spiegel !== false ? ", mirror above it on the wall" : ""}`;
       case "dusche": return `${o.opt.bodengleich !== false ? "floor-level walk-in shower (tiled floor, linear/point drain)" : "shower with flat shower tray"} ${g}, ${o.opt.abtrennung === "vorhang" ? "with a shower CURTAIN on a rod (no glass)" : o.opt.abtrennung === "keine" ? "without any screen" : "with a frameless clear glass panel"}`;
       case "wanne": return `built-in bathtub ${g}`;
-      case "vorwand": return `tiled pre-wall ${cm(o.w)} cm wide, ${o.opt.hoch === "raum" ? "floor-to-ceiling" : `half height (${cm(mass(o, "h"))} cm) with a tiled shelf on top`}`;
+      case "vorwand": {
+        // Wandlänge, an der die Vorwand steht, und was davor montiert ist
+        const rm = rueckMitte(o); let wl = 0;
+        W.forEach(w => { const u = (rm[0] - w.a[0]) * w.dir[0] + (rm[1] - w.a[1]) * w.dir[1], d = Math.abs((rm[0] - w.a[0]) * w.n[0] + (rm[1] - w.a[1]) * w.n[1]); if (d < 0.08 && u > -0.05 && u < w.len + 0.05) wl = Math.max(wl, w.len); });
+        const davor = neu.objekte.filter(x => x !== o && ["wc", "waschtisch"].includes(x.typ) && vorwandHinter(neu, x) === o).map(x => KI_NAME[x.typ].toLowerCase());
+        const ganz = wl && o.w >= wl * 0.85;
+        const hoehe = o.opt.hoch === "raum" ? "floor-to-ceiling" : `half height (${cm(mass(o, "h"))} cm) with a continuous tiled shelf on top`;
+        return `${ganz ? "ONE CONTINUOUS" : ""} tiled pre-wall ${cm(o.w)} cm long${ganz ? " running along the ENTIRE wall from corner to corner (not just behind one object)" : ""}, ${hoehe}${davor.length ? `; the ${davor.join(" AND the ")} ${davor.length > 1 ? "are" : "is"} mounted in front of this same pre-wall` : ""}`;
+      }
       case "heizkoerper": return o.opt.art === "platte" ? `white flat panel radiator ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `white towel-rail radiator ${cm(o.w)} cm wide, ${cm(mass(o, "h"))} cm high`;
       case "waschmaschine": return "washing machine";
       default: return TYPEN[o.typ]?.name || o.typ;
@@ -1856,7 +1864,8 @@ function kiPlan(daten) {
   };
   const g = neu.gestaltung || {};
   const fl = g.fliesenhoehe === "dusche" ? "Tiles floor-to-ceiling ONLY inside the shower area and on the pre-wall(s). ALL other wall surfaces are smooth painted plaster in off-white — no tiles there." : g.fliesenhoehe === "120" ? "Wall tiles up to 1.20 m height on all walls, smooth painted off-white plaster above." : "Wall tiles floor-to-ceiling on all walls.";
-  const zeilen = neu.objekte.filter(o => o.typ !== "innenwand").map(o => `- ${KI_NAME[o.typ] || o.typ}: ${besch(o)}, ${lage(o)}.`);
+  const wandName = o => { const { b } = achsen(o), bn = b[0] * n[0] + b[1] * n[1], br = b[0] * rechts[0] + b[1] * rechts[1]; return bn > 0.7 ? "BACK wall (opposite the door)" : bn < -0.7 ? "DOOR wall" : (br > 0 ? "RIGHT" : "LEFT") + " wall"; };
+  const zeilen = neu.objekte.filter(o => o.typ !== "innenwand").map(o => { const t = besch(o); return `- ${KI_NAME[o.typ] || o.typ}: ${t}, ${/ENTIRE wall/.test(t) ? `along the whole ${wandName(o)}` : lage(o)}.`; });
   neu.objekte.filter(o => o.typ === "innenwand").forEach(o => zeilen.push(`- PARTITION wall (${cm(o.d)} cm) dividing the room${(o.opt.durchgang || 0) > 0.2 ? ` with a wide opening of ${cm(o.opt.durchgang)} cm` : ""}.`));
   const entfallen = [];
   if (ist) {
