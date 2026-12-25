@@ -1474,8 +1474,8 @@ function html() {
     <div class="p3leiste">
       <div class="p3umschalter p3var" role="group" aria-label="Variante">
         ${[["ist", "Vorher"], ["neu", "Nachher"]].filter(([k]) => !nur || huelle.varianten[k]).map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
-        ${nur ? "" : `<label class="btn klein" for="p3skizzeDatei" title="Foto einer Handskizze einlesen">Aus Handskizze …<input type="file" id="p3skizzeDatei" accept="image/*" hidden></label>`}
       </div>
+      ${nur ? "" : `<label class="btn klein" for="p3skizzeDatei" title="Foto einer Handskizze einlesen">Aus Handskizze …<input type="file" id="p3skizzeDatei" accept="image/*" hidden></label>`}
       ${nur ? "" : `<div class="p3umschalter" role="group" aria-label="Ansicht">
         <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
         <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
