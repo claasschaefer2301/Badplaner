@@ -1126,6 +1126,7 @@ function bindeSkizze() {
   });
 }
 
+function fmtZahl(v) { return (Math.round(v * 100) / 100).toLocaleString("de-DE", { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: 2 }); }
 function wechsleVariante(k) {
   if (!huelle.varianten[k]) {
     const quelle = huelle.varianten[k === "ist" ? "neu" : "ist"];
@@ -1514,8 +1515,7 @@ function html() {
   const inst = ansicht === "installateur";
   return `
   ${nur ? "" : `<div id="p3skizzeBox">${skizzeBox()}</div>`}
-  <section class="karte stapel bildbuehne" style="padding:10px">
-    <div class="p3leiste">
+  <div class="p3leiste p3oben">
       <div class="p3umschalter p3var" role="group" aria-label="Variante">
         ${[["ist", "Vorher"], ["neu", "Nachher"]].filter(([k]) => !nur || huelle.varianten[k]).map(([k, t]) => `<button class="btn klein ${huelle.aktiv === k ? "primär" : ""}" data-variante="${k}" aria-pressed="${huelle.aktiv === k}">${huelle.varianten[k] ? t : "+ " + t + " anlegen"}</button>`).join("")}
       </div>
@@ -1524,14 +1524,17 @@ function html() {
         <button class="btn klein ${!inst ? "primär" : ""}" data-ansicht="kunde" aria-pressed="${!inst}">Kundenansicht</button>
         <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
       </div>`}
-      <div class="p3umschalter" role="group" aria-label="Kamera">
-        <button class="btn klein" data-kamera="ecke">Ecke</button>
-        <button class="btn klein" data-kamera="oben">Von oben</button>
-        <button class="btn klein" data-kamera="auge">Augenhöhe</button>
-      </div>
-    </div>
+  </div>
+  <div class="p3split">
+   <section class="p3buehne">
     <div class="p3canvaswrap">
       <canvas id="p3canvas" aria-label="3D-Ansicht des Bades"></canvas>
+      <div class="p3kamera" role="group" aria-label="Kamera">
+        <button class="eckig" data-kamera="ecke" title="Schräg von oben">Ecke</button>
+        <button class="eckig" data-kamera="oben" title="Draufsicht">Oben</button>
+        <button class="eckig" data-kamera="auge" title="Auf Augenhöhe durchgehen">Auge</button>
+      </div>
+      <span class="p3marke">${huelle.aktiv === "ist" ? "Vorher" : "Nachher"}${inst ? " · Installateur" : ""}</span>
       <div class="p3geh" id="p3geh" ${renderer && renderer.cam.modus === "auge" ? "" : "hidden"}>
         <button class="btn klein" id="p3vor" aria-label="Vorwärts">▲</button>
         <button class="btn klein" id="p3zur" aria-label="Rückwärts">▼</button>
@@ -1539,16 +1542,25 @@ function html() {
       <p class="p3tipp">${renderer && renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"}</p>
     </div>
     ${inst ? legende() : ""}
-  </section>
+   </section>
+   <aside class="p3dunkel">
+      <div class="p3dkopf">
+        <div><span class="dz-gross">${huelle.aktiv === "ist" ? "Vorher" : "Nachher"}</span><span class="dz-klein">Grundriss · <span id="p3Status">${esc(status)}</span></span></div>
+        <div style="text-align:right"><span class="dz-gross">${fmtZahl(Math.abs(flaeche(polygon(r))))} M²</span><span class="dz-klein">Bodenfläche</span></div>
+      </div>
+      <div id="p3plan" class="p3plan-dunkel">${svgPlan()}</div>
+      <div class="dz-werte">
+        <div><span class="dz-klein">Raumhöhe</span><b>${fmtZahl(r.hoehe)} M</b></div>
+        <div><span class="dz-klein">Objekte</span><b>${plan.objekte.filter(o => o.typ !== "innenwand").length}</b></div>
+        <div><span class="dz-klein">Türen</span><b>${(r.tueren || []).length}</b></div>
+      </div>
+      ${nur ? `<div class="dz-legende">${legendeKunde()}</div>` : `<div class="dz-neu">${Object.entries(TYPEN).map(([k, t]) => `<button class="eckig hell" data-neu="${k}">+ ${t.kurz === "VW" ? "Vorwand" : esc(t.name)}</button>`).join("")}</div>
+      <p class="dz-klein" style="margin:0">Objekte ziehen, sie rasten an Wand oder Vorwand ein. Antippen zeigt Achsmaße und Einstellungen.${inst ? " Das „S“ ist der Strang." : ""}</p>`}
+   </aside>
+  </div>
 
   <div class="layout">
-    <section class="karte stapel">
-      <div class="zeile" style="justify-content:space-between"><h2>Grundriss</h2><span class="leise" id="p3Status">${esc(status)}</span></div>
-      <div id="p3plan">${svgPlan()}</div>
-      ${nur ? legendeKunde() : `<p class="leise" style="margin:0">Objekte ziehen, sie rasten an Wand oder Vorwand ein. Antippen zeigt die Achsmaße.${inst ? " Das graue „S“ ist der Strang, ihn entlang der Wand ziehen." : ""}</p>
-      <div class="zeile" style="gap:6px">${Object.entries(TYPEN).map(([k, t]) => `<button class="btn klein" data-neu="${k}">+ ${t.kurz === "VW" ? "Vorwand" : esc(t.name)}</button>`).join("")}</div>
-      <div id="p3panel">${panel()}</div>`}
-    </section>
+    ${nur ? "" : `<section class="karte stapel"><div class="abschnitt klein"><span class="etikett">03</span><h2>Ausgewähltes Objekt</h2></div><div id="p3panel">${panel()}</div></section>`}
 
     <section class="karte stapel">
       ${inst ? installateurPanel() : kundenPanel()}

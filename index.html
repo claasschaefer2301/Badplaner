@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="logo.jpg">
 <title>Schaefer Badplaner</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 /* Design: hell, viel Weißraum, graue Kacheln, schwarze Akzente, Überschriften in Versalien */
 :root{
@@ -174,6 +174,70 @@ details.p3raum summary{cursor:pointer;min-height:40px;display:flex;align-items:c
 details summary{cursor:pointer}
 footer.fuss{background:var(--flaeche);margin:0;padding:28px 24px 36px;font-size:.76rem;color:var(--grau);text-align:center}
 @media (max-width:600px){body{font-size:15px}main{padding-inline:16px;padding-block:24px 56px}.karte{padding:16px}.kopf-in{padding:8px 14px;gap:8px;flex-wrap:nowrap;min-height:54px}.kopf .titel{display:none}.kopf img{height:30px;margin-right:auto}.kopf nav{gap:0}.kopf nav .btn{padding:6px 9px;font-size:.8rem;min-height:32px}.reiter{gap:18px}}
+
+/* ===== Layout im Architektur-Stil ===== */
+:root{--f-gross:"Bebas Neue","Oswald","Arial Narrow",Impact,sans-serif;--f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+.etikett{font-family:var(--f-mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--grau)}
+.riesig{font-family:var(--f-gross);font-weight:400;text-transform:uppercase;letter-spacing:.005em;line-height:.92;font-size:clamp(2.8rem,7vw,5.6rem)}
+.abschnitt{display:flex;align-items:baseline;gap:14px;border-top:1px solid var(--tinte);padding-top:10px;margin-top:8px}
+.abschnitt h2{flex:1}
+.abschnitt.klein{border-top:0;padding-top:0;margin-top:0}
+/* Startseite */
+.held{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);background:var(--schwarz);color:#fff;border-radius:var(--r);overflow:hidden;min-height:340px}
+.held-text{padding:28px 30px;display:flex;flex-direction:column;gap:18px;justify-content:space-between;background:linear-gradient(135deg,#1c1c1c,#0d0d0d)}
+.held .etikett{color:#a3a39e}
+.held .riesig{color:#fff}
+.kennzahlen{display:flex;gap:18px 34px;flex-wrap:wrap}
+.kennzahlen b{display:block;font-family:var(--f-gross);font-weight:400;font-size:2.6rem;line-height:1}
+.held-form{background:var(--flaeche);color:var(--tinte);padding:26px;display:flex;flex-direction:column;gap:14px;justify-content:center}
+.held-form .etikett{color:var(--grau)}
+@media (max-width:800px){.held{grid-template-columns:minmax(0,1fr)}.held-text{padding:22px}}
+.raster{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.projekt{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:10px;min-height:0}
+.projekt::after{content:none}
+.projekt-bild{position:relative;display:block;aspect-ratio:4/3;background:var(--flaeche);border-radius:var(--r);overflow:hidden}
+.projekt-bild img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .4s}
+.projekt:hover .projekt-bild img{transform:scale(1.03)}
+.projekt-leer{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--f-gross);font-size:5rem;color:#d7d7d2;background:repeating-linear-gradient(90deg,transparent 0 23px,#ebebe7 23px 24px),repeating-linear-gradient(0deg,transparent 0 23px,#ebebe7 23px 24px),var(--flaeche)}
+.projekt-nr{position:absolute;left:10px;top:10px;background:#fff;font-family:var(--f-mono);font-size:.68rem;padding:3px 7px;border-radius:2px}
+.projekt-text{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--linie);padding-top:8px}
+.projekt-text b{font-family:var(--f-gross);font-weight:400;font-size:1.9rem;line-height:1;text-transform:uppercase}
+.projekt-meta{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:.7rem;text-transform:uppercase;color:var(--grau)}
+.projekt:focus-visible .projekt-bild{outline:2px solid var(--tinte);outline-offset:2px}
+/* Projektkopf */
+.projektkopf{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,340px);gap:24px;align-items:end}
+.projektkopf .zurueck{font-family:var(--f-mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;padding-left:0;margin-bottom:6px}
+.fakten{display:grid;grid-template-columns:auto 1fr;margin:0;font-family:var(--f-mono);font-size:.74rem;text-transform:uppercase}
+.fakten dt,.fakten dd{margin:0;padding:7px 0;border-bottom:1px solid var(--linie)}
+.fakten dt{color:var(--grau)} .fakten dd{text-align:right}
+@media (max-width:700px){.projektkopf{grid-template-columns:minmax(0,1fr)}}
+.reiter{border-bottom:1px solid var(--tinte);gap:28px}
+.reiterknopf{font-family:var(--f-mono);font-weight:500;font-size:.76rem;letter-spacing:.05em}
+.reiterknopf span{color:var(--grau2);margin-right:6px}
+/* 3D-Plan: Bühne + dunkles Planfeld */
+.p3oben{margin-bottom:-4px}
+.p3split{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);border-radius:var(--r);overflow:hidden;background:#fff;border:1px solid var(--linie)}
+@media (max-width:900px){.p3split{grid-template-columns:minmax(0,1fr)}}
+.p3buehne{position:relative;display:flex;flex-direction:column;min-width:0}
+.p3buehne .p3canvaswrap{border-radius:0;flex:1}
+.p3buehne #p3canvas{height:min(70vh,640px)}
+.p3kamera{position:absolute;right:12px;top:12px;display:flex;gap:6px}
+.eckig{border:1px solid var(--tinte);background:#fff;color:var(--tinte);font-family:var(--f-mono);font-size:.7rem;text-transform:uppercase;letter-spacing:.04em;min-height:36px;min-width:44px;padding:6px 10px;border-radius:2px;cursor:pointer}
+.eckig:hover{background:var(--tinte);color:#fff}
+.eckig.hell{border-color:#4a4a47;background:transparent;color:#e9e9e4}
+.eckig.hell:hover{background:#fff;color:var(--tinte);border-color:#fff}
+.p3marke{position:absolute;left:12px;top:12px;font-family:var(--f-gross);font-size:1.6rem;line-height:1;text-transform:uppercase;color:var(--tinte);background:rgba(255,255,255,.8);padding:4px 8px 2px;border-radius:2px}
+.p3dunkel{background:var(--schwarz);color:#e9e9e4;padding:22px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.p3dkopf{display:flex;justify-content:space-between;gap:12px}
+.dz-gross{display:block;font-family:var(--f-gross);font-size:2.4rem;line-height:.95;text-transform:uppercase;color:#fff}
+.dz-klein{display:block;font-family:var(--f-mono);font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:#a3a39e;margin-top:4px}
+.p3plan-dunkel{background:#fff;filter:invert(1) hue-rotate(180deg) saturate(.35);border-radius:2px}
+.p3plan-dunkel #p3svg{background:#fff;max-height:420px;border-radius:0}
+.dz-werte{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border-top:1px solid #333;padding-top:12px}
+.dz-werte b{display:block;font-family:var(--f-gross);font-weight:400;font-size:1.9rem;line-height:1;color:#fff;margin-top:2px}
+.dz-neu{display:flex;flex-wrap:wrap;gap:6px}
+.dz-legende .p3legende{color:#c9c9c4}
+.p3dunkel .leise{color:#a3a39e}
 </style>
 </head>
 <body>
@@ -193,7 +257,7 @@ footer.fuss{background:var(--flaeche);margin:0;padding:28px 24px 36px;font-size:
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=21"></script>
+<script src="plan3d.js?v=22"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -260,6 +324,15 @@ async function ladeStamm(){
 async function ladeProjekte(){
   const { data, error } = await sb.from("bad_projekte").select("*").order("erstellt_am",{ascending:false});
   if(error) throw error; S.projekte = data||[];
+  try{
+    const { data:bb } = await sb.from("bad_bilder").select("projekt_id,storage_pfad,art,erstellt_am").order("erstellt_am",{ascending:false});
+    S.titelbild = {}; S.bildzahl = {};
+    (bb||[]).forEach(b=>{ S.bildzahl[b.projekt_id]=(S.bildzahl[b.projekt_id]||0)+1; const t=S.titelbild[b.projekt_id]; if(!t || (t.art!=="nachher" && b.art==="nachher")) S.titelbild[b.projekt_id]=b; });
+    const pf = Object.values(S.titelbild).map(b=>b.storage_pfad).filter(x=>x && !S.urls[x]);
+    pf.filter(x=>x.startsWith("demo/")).forEach(x=>S.urls[x]=x);
+    const rest = pf.filter(x=>!x.startsWith("demo/"));
+    if(rest.length){ const { data:u } = await sb.storage.from("bad-fotos").createSignedUrls(rest, 3600*6); (u||[]).forEach(x=>{ if(x.signedUrl) S.urls[x.path]=x.signedUrl; }); }
+  }catch(_){ /* Titelbilder sind optional */ }
 }
 async function ladeBilder(){
   const { data, error } = await sb.from("bad_bilder").select("*").eq("projekt_id",S.projekt.id).order("erstellt_am");
@@ -316,17 +389,34 @@ function render(){
 }
 
 function renderProjekte(){
+  const n = S.projekte.length, bilder = Object.values(S.bildzahl||{}).reduce((a,b)=>a+b,0);
   app.innerHTML = `
   <div class="stapel">
-    <h1>Kundenprojekte</h1>
+    <section class="held">
+      <div class="held-text">
+        <span class="etikett">${esc(S.firma?.name || "Badplaner")} · Badplanung</span>
+        <h1 class="riesig">Bäder,<br>die man vorher sieht.</h1>
+        <div class="kennzahlen">
+          <div><b>${n}</b><span class="etikett">Projekte</span></div>
+          <div><b>${bilder}</b><span class="etikett">Fotos &amp; Entwürfe</span></div>
+          <div><b>3D</b><span class="etikett">Plan &amp; Kundenansicht</span></div>
+        </div>
+      </div>
+      <form id="neu" class="held-form" autocomplete="off">
+        <span class="etikett">Neues Projekt</span>
+        <label class="feld" for="kunde">Kunde<input type="text" id="kunde" required placeholder="z. B. Familie Meyer"></label>
+        <label class="feld" for="ort">Ort<input type="text" id="ort" placeholder="z. B. Amelinghausen"></label>
+        <button class="btn primär" type="submit">Projekt anlegen →</button>
+      </form>
+    </section>
     ${S.fehler?`<div class="fehler">${esc(S.fehler)}</div>`:""}
-    <form id="neu" class="karte zeile" autocomplete="off">
-      <label class="feld" for="kunde" style="flex:2 1 220px">Kunde<input type="text" id="kunde" required placeholder="z. B. Familie Meyer"></label>
-      <label class="feld" for="ort" style="flex:1 1 160px">Ort<input type="text" id="ort" placeholder="z. B. Amelinghausen"></label>
-      <button class="btn primär" type="submit" style="align-self:flex-end">Projekt anlegen</button>
-    </form>
+    <div class="abschnitt"><span class="etikett">01</span><h2>Kundenprojekte</h2><span class="etikett">${n} gesamt</span></div>
     <div class="raster">
-      ${S.projekte.map(p=>`<button class="karte projekt" data-id="${p.id}"><b>${esc(p.kunde)}</b><span class="leise">${[esc(p.ort||""),datum(p.erstellt_am)].filter(Boolean).join(" · ")}</span></button>`).join("") || `<p class="leise">Noch keine Projekte. Leg oben das erste an.</p>`}
+      ${S.projekte.map((p,i)=>{ const tb=S.titelbild?.[p.id], url=tb&&S.urls[tb.storage_pfad];
+        return `<button class="projekt" data-id="${p.id}">
+          <span class="projekt-bild">${url?`<img src="${esc(url)}" alt="" loading="lazy">`:`<span class="projekt-leer">${esc((p.kunde||"?").slice(0,1).toUpperCase())}</span>`}<span class="projekt-nr">${String(i+1).padStart(2,"0")}</span></span>
+          <span class="projekt-text"><b>${esc(p.kunde)}</b><span class="projekt-meta"><span>${esc(p.ort||"—")}</span><span>${datum(p.erstellt_am)}</span></span></span>
+        </button>`; }).join("") || `<p class="leise">Noch keine Projekte. Leg oben das erste an.</p>`}
     </div>
   </div>`;
   document.getElementById("neu").onsubmit = e => { e.preventDefault(); lade(async()=>{
@@ -368,12 +458,23 @@ function preis(st){
 }
 
 function projektKopf(){
+  const vz = S.bilder.filter(b=>b.art==="vorher").length, nz = S.bilder.filter(b=>b.art==="nachher").length;
   return `
-    <div class="zeile"><button class="btn klein text" id="zurueck">← Projekte</button></div>
-    <div><h1>${esc(S.projekt.kunde)}</h1><span class="leise">${esc(S.projekt.ort||"")}</span></div>
+    <div class="projektkopf">
+      <div>
+        <button class="btn klein text zurueck" id="zurueck">← Alle Projekte</button>
+        <h1 class="riesig">${esc(S.projekt.kunde)}</h1>
+      </div>
+      <dl class="fakten">
+        <dt>Ort</dt><dd>${esc(S.projekt.ort||"—")}</dd>
+        <dt>Angelegt</dt><dd>${datum(S.projekt.erstellt_am)}</dd>
+        <dt>Fotos</dt><dd>${vz}</dd>
+        <dt>Entwürfe</dt><dd>${nz}</dd>
+      </dl>
+    </div>
     <div class="reiter" role="tablist" aria-label="Planungsart">
-      <button role="tab" class="reiterknopf" data-tab="foto" aria-selected="${S.tab!=="plan"}">Foto-Entwurf</button>
-      <button role="tab" class="reiterknopf" data-tab="plan" aria-selected="${S.tab==="plan"}">3D-Plan</button>
+      <button role="tab" class="reiterknopf" data-tab="foto" aria-selected="${S.tab!=="plan"}"><span>01</span> Foto-Entwurf</button>
+      <button role="tab" class="reiterknopf" data-tab="plan" aria-selected="${S.tab==="plan"}"><span>02</span> 3D-Plan</button>
     </div>
     ${S.fehler?`<div class="fehler">${esc(S.fehler)}</div>`:""}`;
 }
