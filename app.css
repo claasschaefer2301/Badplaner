@@ -258,3 +258,12 @@ footer.fuss{background:var(--flaeche);margin:0;padding:28px 24px 36px;font-size:
 @media (max-width:600px){.kopf nav{flex-wrap:nowrap}.kopf nav .btn{padding:6px 7px}.kopf img{height:26px}}
 .kd-fertig{background:#fff;border:1px solid var(--rand);padding:14px;display:flex;flex-direction:column;gap:10px}
 .kd-fertig p{margin:0}
+/* Plan per Text ändern */
+.p3ki{background:var(--flaeche);padding:14px 16px;display:flex;flex-direction:column;gap:10px;margin-block:10px}
+.p3ki-zeile{display:flex;gap:8px}
+.p3ki-zeile input{flex:1;min-width:0;padding:12px 14px;border:1px solid var(--rand);background:#fff;font:inherit;border-radius:0}
+.p3ki-chips{display:flex;gap:6px;flex-wrap:wrap}
+.p3ki-chips .btn{background:#fff}
+.p3ki-ergebnis{background:#fff;border:1px solid var(--rand);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.p3ki-ergebnis ul{margin:0;padding-left:18px;display:grid;gap:3px}
+@media (max-width:600px){.p3ki-zeile{flex-direction:column}.p3ki-zeile .btn{width:100%}}

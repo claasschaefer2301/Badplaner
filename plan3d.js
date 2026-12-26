@@ -1126,6 +1126,104 @@ function bindeSkizze() {
   });
 }
 
+/* ---------- Plan per Text ändern (KI) ---------- */
+let kiStand = { text: "", laeuft: false, fehler: "", ergebnis: null, alt: null, variante: null };
+const KI_BEISPIELE = ["Badewanne wird zur Dusche", "Dusche bodengleich mit Glaswand", "Waschtisch 80 cm breit mit Unterschrank", "WC und Waschtisch an eine durchgehende Vorwand", "Bad barrierefrei planen"];
+function kiBox() {
+  const k = kiStand, e = k.ergebnis;
+  return `<section class="p3ki" aria-label="Plan per Text ändern">
+    <div class="p3ki-kopf"><span class="etikett">Plan per Text ändern · ${huelle.aktiv === "ist" ? "Vorher" : "Nachher"}</span></div>
+    <form class="p3ki-zeile" id="p3kiForm">
+      <input type="text" id="p3kiText" value="${esc(k.text)}" placeholder="z. B. Badewanne wird zur bodengleichen Dusche 120 × 90 mit Glaswand" autocomplete="off" enterkeyhint="send" ${k.laeuft ? "disabled" : ""}>
+      <button class="btn primär" type="submit" ${k.laeuft ? "disabled" : ""}>${k.laeuft ? "Wird geplant …" : "Ändern"}</button>
+    </form>
+    ${!e && !k.laeuft && !k.fehler ? `<div class="p3ki-chips">${KI_BEISPIELE.map(b => `<button type="button" class="btn klein" data-kibsp="${esc(b)}">${esc(b)}</button>`).join("")}</div>` : ""}
+    ${k.laeuft ? `<p class="leise klein" style="margin:0">Gemini plant die Änderung, das dauert meist 10 bis 30 Sekunden.</p>` : ""}
+    ${k.fehler ? `<div class="fehler">${esc(k.fehler)}</div>` : ""}
+    ${e ? `<div class="p3ki-ergebnis">
+      ${e.rueckfrage ? `<p style="margin:0"><b>Rückfrage:</b> ${esc(e.rueckfrage)}</p>` : ""}
+      ${e.aenderungen?.length ? `<ul>${e.aenderungen.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+      ${e.annahmen?.length ? `<p class="leise klein" style="margin:0">Annahmen: ${esc(e.annahmen.join(" · "))}</p>` : ""}
+      ${e.hinweise?.length ? `<div class="fehler" style="margin:0">Bitte prüfen: ${esc(e.hinweise.join(" · "))}</div>` : ""}
+      <div class="zeile">${k.alt ? `<button type="button" class="btn klein" id="p3kiZurueck">Rückgängig</button>` : ""}<button type="button" class="btn klein text" id="p3kiOk">Fertig</button></div>
+    </div>` : ""}
+  </section>`;
+}
+function zeigeKi() { const b = document.getElementById("p3kiBox"); if (b) { b.innerHTML = kiBox(); bindeKi(); } }
+function bindeKi() {
+  const f = document.getElementById("p3kiForm"); if (!f) return;
+  f.onsubmit = ev => { ev.preventDefault(); const t = document.getElementById("p3kiText").value.trim(); if (t) kiAendern(t); };
+  document.querySelectorAll("[data-kibsp]").forEach(b => b.onclick = () => { const i = document.getElementById("p3kiText"); i.value = b.dataset.kibsp; i.focus(); });
+  const z = document.getElementById("p3kiZurueck");
+  if (z) z.onclick = () => {
+    if (!kiStand.alt) return;
+    huelle.varianten[kiStand.variante] = normalisiere(kiStand.alt); huelle.aktiv = kiStand.variante; plan = huelle.varianten[huelle.aktiv]; auswahl = null;
+    kiStand = { text: kiStand.text, laeuft: false, fehler: "", ergebnis: null, alt: null, variante: null };
+    status = "Änderung zurückgenommen"; speichere(); zeichneSeite(); zeigeStatus();
+  };
+  const ok = document.getElementById("p3kiOk");
+  if (ok) ok.onclick = () => { kiStand = { text: "", laeuft: false, fehler: "", ergebnis: null, alt: null, variante: null }; zeigeKi(); };
+}
+function kiRaum(p) {
+  const poly = polygon(p.raum), W = waende(p.raum);
+  return {
+    hoehe: p.raum.hoehe, umriss: poly.map(q => [r2(q[0]), r2(q[1])]),
+    waende: W.map(w => ({ wand: WAND(w.i), index: w.i, von: [r2(w.a[0]), r2(w.a[1])], bis: [r2(w.b[0]), r2(w.b[1])], laenge: r2(w.len), innen_normal: [r2(w.n[0]), r2(w.n[1])] })),
+    tueren: (p.raum.tueren || []).map(t => ({ ...t, wandBuchstabe: WAND(t.wand) })),
+    fenster: p.raum.fenster ? { ...p.raum.fenster, wandBuchstabe: WAND(p.raum.fenster.wand) } : null,
+    fallstrang: p.strang ? { ...p.strang, wandBuchstabe: WAND(p.strang.wand) } : null,
+  };
+}
+async function kiAendern(text) {
+  const k = huelle.aktiv;
+  kiStand = { text, laeuft: true, fehler: "", ergebnis: null, alt: null, variante: k }; zeigeKi();
+  try {
+    const p = plan;
+    const katalog = { wand: Object.fromEntries(Object.entries(WANDFLIESEN).map(([a, b]) => [a, b.name])), boden: Object.fromEntries(Object.entries(BOEDEN).map(([a, b]) => [a, b.name])), armatur: Object.fromEntries(Object.entries(ARMATUREN).map(([a, b]) => [a, b.name])), moebel: Object.fromEntries(Object.entries(MOEBEL).map(([a, b]) => [a, b.name])), fliesenhoehe: { raum: "raumhoch", "120": "1,20 m", dusche: "nur Dusche raumhoch + Vorwand" } };
+    const { data, error } = await ctx.sb.functions.invoke("bad-plan-ki", { body: { anweisung: text, plan: { objekte: p.objekte, gestaltung: p.gestaltung, barrierefrei: p.barrierefrei ?? false, raum: { tueren: p.raum.tueren } }, raum: kiRaum(p), katalog, variante: k } });
+    if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.fehler) m = j.fehler; } catch (_) { } throw new Error(m); }
+    if (!data?.ok) throw new Error(data?.fehler || "Keine Antwort erhalten.");
+    if (!Array.isArray(data.objekte)) { kiStand = { ...kiStand, laeuft: false, ergebnis: { rueckfrage: data.rueckfrage || "Bitte genauer beschreiben.", aenderungen: [] } }; zeigeKi(); return; }
+    const alt = JSON.parse(JSON.stringify(p));
+    const num = v => Number(String(v).replace(",", "."));
+    const bb = (() => { const q = polygon(p.raum); return { x0: Math.min(...q.map(a => a[0])), x1: Math.max(...q.map(a => a[0])), y0: Math.min(...q.map(a => a[1])), y1: Math.max(...q.map(a => a[1])) }; })();
+    const vorher = Object.fromEntries(p.objekte.map(o => [o.id, o]));
+    const neu = [];
+    data.objekte.forEach((o, i) => {
+      if (!o || !TYPEN[o.typ]) return;
+      const t = TYPEN[o.typ], a = vorher[o.id];
+      const ob = { id: a ? o.id : (o.id && !vorher[o.id] ? String(o.id) : uid()) + (a ? "" : Math.random().toString(36).slice(2, 5)), typ: o.typ,
+        x: isFinite(num(o.x)) ? r2(clamp(num(o.x), bb.x0, bb.x1)) : (a?.x ?? bb.x1 / 2), y: isFinite(num(o.y)) ? r2(clamp(num(o.y), bb.y0, bb.y1)) : (a?.y ?? bb.y1 / 2),
+        rot: [0, 90, 180, 270].includes(Math.round(num(o.rot)) % 360) ? Math.round(num(o.rot)) % 360 : (a?.rot ?? 0),
+        w: num(o.w) > 0.05 ? r2(clamp(num(o.w), 0.05, 6)) : (a?.w ?? t.w), d: num(o.d) > 0.02 ? r2(clamp(num(o.d), 0.02, 4)) : (a?.d ?? t.d),
+        opt: { ...(a?.opt || {}), ...(o.opt || {}) }, mass: { ...(a?.mass || {}), ...(o.mass || {}) } };
+      neu.push(ob);
+    });
+    if (!neu.length && p.objekte.length) throw new Error("Die Antwort enthielt keine Objekte – bitte noch einmal versuchen.");
+    p.objekte = neu;
+    // geänderte oder neue Objekte sauber an die Wand rücken
+    neu.forEach(o => { const a = vorher[o.id]; if (!a || a.x !== o.x || a.y !== o.y || a.rot !== o.rot || a.w !== o.w || a.d !== o.d) { try { einrasten(p, o); } catch (_) { } } });
+    if (data.gestaltung && typeof data.gestaltung === "object") {
+      const g = data.gestaltung, erl = { wand: WANDFLIESEN, boden: BOEDEN, armatur: ARMATUREN, moebel: MOEBEL };
+      Object.entries(erl).forEach(([key, kat]) => { if (g[key] && kat[g[key]]) p.gestaltung[key] = g[key]; });
+      if (["raum", "120", "dusche"].includes(String(g.fliesenhoehe))) p.gestaltung.fliesenhoehe = String(g.fliesenhoehe);
+    }
+    if (data.barrierefrei !== undefined && [false, "B", "R"].includes(data.barrierefrei)) p.barrierefrei = data.barrierefrei;
+    if (Array.isArray(data.tueren) && data.tueren.length) {
+      const W = waende(p.raum);
+      const t = data.tueren.map(x => ({ wand: clamp(Math.round(num(x.wand)), 0, W.length - 1), pos: r2(Math.max(0, num(x.pos) || 0)), breite: r2(clamp(num(x.breite) || 0.8, 0.6, 2)) })).filter(x => isFinite(x.pos));
+      if (t.length) p.raum.tueren = t;
+    }
+    normalisiere(p);
+    const hw = (() => { try { return hinweise(p); } catch (_) { return []; } })();
+    auswahl = null;
+    kiStand = { text, laeuft: false, fehler: "", alt, variante: k, ergebnis: { aenderungen: data.aenderungen || [], annahmen: data.annahmen || [], rueckfrage: data.rueckfrage || "", hinweise: hw } };
+    status = "Plan per Text geändert – bitte prüfen"; speichere(); zeichneSeite(); zeigeStatus();
+  } catch (e) {
+    kiStand = { ...kiStand, laeuft: false, fehler: "Änderung per Text: " + (e.message || e) }; zeigeKi();
+  }
+}
+
 function fmtZahl(v) { return (Math.round(v * 100) / 100).toLocaleString("de-DE", { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: 2 }); }
 function wechsleVariante(k) {
   if (!huelle.varianten[k]) {
@@ -1525,6 +1623,7 @@ function html() {
         <button class="btn klein ${inst ? "primär" : ""}" data-ansicht="installateur" aria-pressed="${inst}">Installateur</button>
       </div>`}
   </div>
+  ${nur ? "" : `<div id="p3kiBox">${kiBox()}</div>`}
   <div class="p3split">
    <section class="p3buehne">
     <div class="p3canvaswrap">
@@ -1820,7 +1919,7 @@ function bindeFormular() {
   const r = plan.raum;
   document.querySelectorAll("[data-variante]").forEach(b => b.onclick = () => { if (b.dataset.variante !== huelle.aktiv) wechsleVariante(b.dataset.variante); });
   if ($("p3skizzeDatei")) $("p3skizzeDatei").onchange = e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) skizzeEinlesen(f); };
-  bindeSkizze();
+  bindeSkizze(); bindeKi();
   if ($("p3bf")) $("p3bf").onchange = e => { const v = e.target.value; plan.barrierefrei = v === "aus" ? false : v; setTimeout(() => aktualisiere({ panel: true }), 0); };
   document.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => { ansicht = b.dataset.ansicht; aktualisiere({ ohneSpeichern: true }); });
   document.querySelectorAll("[data-kamera]").forEach(b => b.onclick = () => { if (!renderer) return; kameraStart(b.dataset.kamera); $("p3geh").hidden = renderer.cam.modus !== "auge"; ctx.box.querySelector(".p3tipp").textContent = renderer.cam.modus === "auge" ? "Wischen zum Umschauen, Pfeile zum Gehen" : "Wischen zum Drehen, zwei Finger oder Mausrad zum Zoomen"; });
