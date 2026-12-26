@@ -1,4 +1,4 @@
-/* Schaefer Badplaner – 3D-Plan
+/* Badwerk – 3D-Plan
    Grundriss-Editor (SVG) + eigener kleiner WebGL-Renderer, ohne externe Bibliotheken.
    Koordinaten im Plan: x nach rechts, y nach unten, Meter. In 3D: Welt-x = x, Welt-z = y, Welt-y = Höhe. */
 (function () {

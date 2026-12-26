@@ -5,22 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121212">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Badplaner">
+<meta name="apple-mobile-web-app-title" content="Badwerk">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="application-name" content="Badplaner">
-<title>Schaefer Badplaner</title>
+<meta name="application-name" content="Badwerk">
+<title>Badwerk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
 <header class="kopf"><div class="band" id="firmenband">Heizung · Bäder · Wärmepumpen · erneuerbare Energien</div><div class="kopf-in">
-  <img src="logo.jpg" alt="Firmenlogo" id="kopflogo">
-  <div class="titel">Badplaner</div>
+  <img src="icons/icon-192.png" alt="Badwerk" id="kopflogo">
+  <div class="titel">Badwerk</div>
   <button class="btn klein appknopf" id="appKnopf" hidden><span class="lang">App installieren</span><span class="kurz">App</span></button>
   <nav id="nav" hidden>
     <button class="btn klein text" data-geh="projekte">Projekte</button>
@@ -71,7 +71,7 @@ function renderLogin(modus="login", info=""){
       <label class="zeile leise" for="pwzeigen" style="gap:8px"><input type="checkbox" id="pwzeigen" style="width:20px;height:20px;accent-color:var(--blau)"> Passwort anzeigen</label>
       <button class="btn primär" type="submit">${modus==="login"?"Anmelden":"Konto anlegen"}</button>
     </form>
-    <p class="leise" style="margin:0">Neue Konten werden aus Sicherheitsgründen nur von Schaefer Haustechnik angelegt.</p>
+    <p class="leise" style="margin:0">Neue Konten werden aus Sicherheitsgründen nur vom Betrieb angelegt.</p>
   </div>`;
   document.getElementById("pwzeigen").onchange = ev => { document.getElementById("pw").type = ev.target.checked ? "text" : "password"; };
   document.getElementById("loginForm").onsubmit = async e => {
@@ -174,7 +174,7 @@ function renderProjekte(){
   <div class="stapel">
     <section class="held">
       <div class="held-text">
-        <span class="etikett">${esc(S.firma?.name || "Badplaner")} · Badplanung</span>
+        <span class="etikett">${esc(S.firma?.name || "Badwerk")} · Badplanung</span>
         <h1 class="riesig">Bäder,<br>die man vorher sieht.</h1>
         <div class="kennzahlen">
           <div><b>${n}</b><span class="etikett">Projekte</span></div>
@@ -398,7 +398,7 @@ const KANN_TEILEN = (()=>{ try{ return !!(navigator.canShare && navigator.canSha
 function meisterqText(bericht){
   const v = bericht.varianten.neu || bericht.varianten.ist, ist = bericht.varianten.neu ? bericht.varianten.ist : null;
   const z = [];
-  z.push(`BADUMBAU ${S.projekt.kunde}${S.projekt.ort ? ", " + S.projekt.ort : ""} – Montageangaben aus dem Badplaner (Stand ${new Date().toLocaleDateString("de-DE")})`);
+  z.push(`BADUMBAU ${S.projekt.kunde}${S.projekt.ort ? ", " + S.projekt.ort : ""} – Montageangaben aus Badwerk (Stand ${new Date().toLocaleDateString("de-DE")})`);
   z.push(`Raum: ${Number(v.flaeche).toLocaleString("de-DE",{maximumFractionDigits:2})} m², Raumhöhe ${Number(v.hoehe).toLocaleString("de-DE",{minimumFractionDigits:2})} m; Wände ${v.waende.map(w=>w.join(" ")).join(", ")}`);
   [...v.tueren, v.fenster].filter(Boolean).forEach(t=>z.push(t));
   if(v.strang) z.push(`Fallstrang: ${v.strang}`);
@@ -834,7 +834,7 @@ function wendeFirmaAn(){
   const f = S.firma; if(!f) return;
   document.getElementById("kopflogo").src = logoUrl();
   document.getElementById("kopflogo").alt = f.name || "Firmenlogo";
-  const band = document.getElementById("firmenband"); if(band) band.textContent = f.zusatz || f.name || "Badplaner";
+  const band = document.getElementById("firmenband"); if(band) band.textContent = f.zusatz || f.name || "Badwerk";
   if(/^#[0-9a-f]{6}$/i.test(f.farbe||"")){ document.documentElement.style.setProperty("--blau", f.farbe); document.documentElement.style.setProperty("--blau-tief", farbeDunkler(f.farbe,0.72)); }
 }
 async function ladeFirma(){
@@ -848,7 +848,7 @@ async function start(session){
   if(!S.user){ render(); return; }
   await lade(async()=>{
     const { data:ok } = await sb.rpc("bad_ist_team");
-    if(!ok){ setFehler(`Das Konto ${S.user.email} ist nicht für den Badplaner freigeschaltet.`); await sb.auth.signOut(); return; }
+    if(!ok){ setFehler(`Das Konto ${S.user.email} ist nicht für Badwerk freigeschaltet.`); await sb.auth.signOut(); return; }
     await ladeStamm(); setzeStandardHaken(); await ladeProjekte(); render();
   });
 }
@@ -863,24 +863,24 @@ function geraet(){
 }
 function anleitung(){
   const g = geraet();
-  if(APP.prompt) return `<p>Ein Tipp genügt – dein Browser installiert den Badplaner mit eigenem Symbol.</p><div><button class="btn primär" id="appInstall">Jetzt installieren</button></div>`;
+  if(APP.prompt) return `<p>Ein Tipp genügt – dein Browser installiert Badwerk mit eigenem Symbol.</p><div><button class="btn primär" id="appInstall">Jetzt installieren</button></div>`;
   if(g.ios) return `<ol>
       <li>Unten (iPhone) bzw. oben rechts (iPad) auf <b>Teilen</b> tippen – das Quadrat mit dem Pfeil nach oben.${g.browser!=="Safari"?` In ${g.browser} sitzt Teilen oben rechts in der Adressleiste.`:""}</li>
       <li>In der Liste nach unten wischen und <b>„Zum Home-Bildschirm“</b> wählen.</li>
       <li>Oben rechts <b>„Hinzufügen“</b> tippen.</li>
-      <li>Den Badplaner ab jetzt über das neue Symbol starten und dort einmal anmelden.</li></ol>
+      <li>Badwerk ab jetzt über das neue Symbol starten und dort einmal anmelden.</li></ol>
       <p class="leise">Fehlt „Zum Home-Bildschirm“: ganz unten in der Teilen-Liste auf „Aktionen bearbeiten“ und es hinzufügen.</p>`;
   if(g.android) return `<ol>
       <li>Oben rechts das Menü <b>⋮</b> öffnen${g.browser==="Samsung Internet"?" (unten rechts ≡)":""}.</li>
       <li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen und bestätigen.</li></ol>
       <p class="leise">Erscheint das nicht: Seite einmal neu laden und 30 Sekunden warten – Chrome bietet die Installation erst an, wenn die App vollständig geladen ist.</p>`;
   if(g.mac && g.browser==="Safari") return `<ol><li>In der Menüleiste <b>Ablage → Zum Dock hinzufügen …</b></li><li><b>Hinzufügen</b> klicken.</li></ol>`;
-  if(g.browser==="Firefox") return `<p>Firefox kann Web-Apps am Computer nicht installieren. Bitte den Badplaner in <b>Chrome</b> oder <b>Edge</b> öffnen – dort geht es mit einem Klick.</p>`;
+  if(g.browser==="Firefox") return `<p>Firefox kann Web-Apps am Computer nicht installieren. Bitte Badwerk in <b>Chrome</b> oder <b>Edge</b> öffnen – dort geht es mit einem Klick.</p>`;
   return `<ol><li>Rechts in der Adressleiste auf das Symbol <b>„App installieren“</b> klicken (Bildschirm mit Pfeil) –</li><li>oder Menü <b>⋮</b> bzw. <b>…</b> → <b>„Streamen, speichern und teilen“ → „Seite als App installieren“</b> (Chrome) bzw. <b>„Apps“ → „Diese Website als App installieren“</b> (Edge).</li></ol>
-    <p class="leise">Danach liegt der Badplaner im Startmenü und auf Wunsch in der Taskleiste.</p>`;
+    <p class="leise">Danach liegt Badwerk im Startmenü und auf Wunsch in der Taskleiste.</p>`;
 }
 function appKarte(){
-  if(APP.installiert) return `<section class="karte stapel"><h2>App</h2><p class="leise" style="margin:0">Der Badplaner läuft als App auf diesem Gerät. Neue Versionen werden automatisch geladen – du bekommst oben einen Hinweis.</p></section>`;
+  if(APP.installiert) return `<section class="karte stapel"><h2>App</h2><p class="leise" style="margin:0">Badwerk läuft als App auf diesem Gerät. Neue Versionen werden automatisch geladen – du bekommst oben einen Hinweis.</p></section>`;
   return `<section class="karte stapel appanleitung" id="appKarte"><h2>Als App installieren</h2>${anleitung()}<p class="leise klein" id="appTechnik"></p></section>`;
 }
 async function appTechnik(){
@@ -894,7 +894,7 @@ function zeigeAppKnopf(){
   const k = document.getElementById("appKnopf"); if(!k) return;
   k.hidden = APP.installiert;
   k.onclick = () => { const d = document.getElementById("appDialog");
-    d.innerHTML = `<div class="stapel"><div class="zeile" style="justify-content:space-between;align-items:center"><h2 id="appDialogTitel" style="margin:0">Badplaner als App</h2><button class="btn klein text" id="appZu" aria-label="Schließen">✕</button></div>
+    d.innerHTML = `<div class="stapel"><div class="zeile" style="justify-content:space-between;align-items:center"><h2 id="appDialogTitel" style="margin:0">Badwerk als App</h2><button class="btn klein text" id="appZu" aria-label="Schließen">✕</button></div>
       <p class="leise" style="margin:0">Eigenes Symbol auf dem Startbildschirm, ohne Adressleiste, im Vollbild.</p>
       <div class="appanleitung">${anleitung()}</div><p class="leise klein" id="appTechnik"></p></div>`;
     d.showModal(); appTechnik();

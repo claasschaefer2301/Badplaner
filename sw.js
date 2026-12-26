@@ -1,7 +1,7 @@
 /* Service Worker: App startet wie eine echte App, auch bei schlechtem Netz.
    Eigene Dateien: erst Netz (immer aktuell), sonst Zwischenspeicher.
    Daten (Supabase, Gemini) werden nie zwischengespeichert. */
-const VERSION = "badplaner-v3";
+const VERSION = "badwerk-v4";
 const KERN = ["./", "index.html", "app.css", "plan3d.js", "kunde-pdf.js", "logo.jpg", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "icons/favicon-32.png"];
 const FREMD = /^https:\/\/(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
