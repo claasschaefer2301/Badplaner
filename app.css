@@ -244,3 +244,15 @@ footer.fuss{background:var(--flaeche);margin:0;padding:28px 24px 36px;font-size:
 #appband .btn{background:#fff;color:var(--tinte);border-color:#fff;min-height:34px}
 /* Als installierte App: kein Gummiband-Scrollen am Rand, keine Textauswahl bei langem Tippen auf Knöpfe */
 @media (display-mode: standalone){html,body{overscroll-behavior-y:none}.btn,button,nav{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
+/* App installieren: Knopf im Kopf + Dialog */
+.appknopf{background:var(--tinte);color:#fff;border-color:var(--tinte)}
+.appknopf+nav{margin-left:8px}
+.appdialog{border:0;padding:clamp(18px,4vw,28px);max-width:min(520px,calc(100vw - 24px));width:100%;border-radius:2px;color:var(--tinte)}
+.appdialog::backdrop{background:rgba(18,18,18,.55)}
+.appanleitung ol{margin:0;padding-left:22px;display:grid;gap:8px}
+.appanleitung p{margin:0}
+@media (max-width:560px){.appknopf{font-size:.78rem;padding-inline:12px}.kopf .titel{display:none}}
+.appknopf .kurz{display:none}
+@media (max-width:600px){.appknopf .lang{display:none}.appknopf .kurz{display:inline}.appknopf{min-height:32px;padding:6px 12px}}
+.appanleitung{display:grid;gap:12px}
+@media (max-width:600px){.kopf nav{flex-wrap:nowrap}.kopf nav .btn{padding:6px 7px}.kopf img{height:26px}}

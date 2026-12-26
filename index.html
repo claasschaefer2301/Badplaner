@@ -15,18 +15,20 @@
 <title>Schaefer Badplaner</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=4">
+<link rel="stylesheet" href="app.css?v=5">
 </head>
 <body>
 <header class="kopf"><div class="band" id="firmenband">Heizung · Bäder · Wärmepumpen · erneuerbare Energien</div><div class="kopf-in">
   <img src="logo.jpg" alt="Firmenlogo" id="kopflogo">
   <div class="titel">Badplaner</div>
+  <button class="btn klein appknopf" id="appKnopf" hidden><span class="lang">App installieren</span><span class="kurz">App</span></button>
   <nav id="nav" hidden>
     <button class="btn klein text" data-geh="projekte">Projekte</button>
     <button class="btn klein text" data-geh="produkte">Einstellungen</button>
     <button class="btn klein text" id="abmelden">Abmelden</button>
   </nav>
 </div></header>
+<dialog id="appDialog" class="appdialog" aria-labelledby="appDialogTitel"></dialog>
 
 <main id="app">
   <p class="leise">Lädt …</p>
@@ -161,7 +163,7 @@ function render(){
   document.querySelectorAll("[data-geh]").forEach(b=>b.classList.toggle("aktiv", b.dataset.geh===(ansicht==="produkte"?"produkte":"projekte")));
   if(!S.user) return renderLogin();
   document.getElementById("nav").hidden = false;
-  if(ansicht==="produkte") return renderProdukte();
+  if(ansicht==="produkte") return renderProdukte().then(()=>appTechnik());
   if(S.projekt) return renderProjekt();
   renderProjekte();
 }
@@ -771,15 +773,52 @@ async function start(session){
 /* ---------- Als App: Installation, Updates, Offline ---------- */
 const APP = { prompt:null, update:null, ios: /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1),
   installiert: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true };
+function geraet(){
+  const ua = navigator.userAgent;
+  const ios = APP.ios, android = /Android/i.test(ua);
+  const browser = /EdgA?\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  return { ios, android, browser, mac: !ios && /Macintosh/.test(ua) };
+}
+function anleitung(){
+  const g = geraet();
+  if(APP.prompt) return `<p>Ein Tipp genügt – dein Browser installiert den Badplaner mit eigenem Symbol.</p><div><button class="btn primär" id="appInstall">Jetzt installieren</button></div>`;
+  if(g.ios) return `<ol>
+      <li>Unten (iPhone) bzw. oben rechts (iPad) auf <b>Teilen</b> tippen – das Quadrat mit dem Pfeil nach oben.${g.browser!=="Safari"?` In ${g.browser} sitzt Teilen oben rechts in der Adressleiste.`:""}</li>
+      <li>In der Liste nach unten wischen und <b>„Zum Home-Bildschirm“</b> wählen.</li>
+      <li>Oben rechts <b>„Hinzufügen“</b> tippen.</li>
+      <li>Den Badplaner ab jetzt über das neue Symbol starten und dort einmal anmelden.</li></ol>
+      <p class="leise">Fehlt „Zum Home-Bildschirm“: ganz unten in der Teilen-Liste auf „Aktionen bearbeiten“ und es hinzufügen.</p>`;
+  if(g.android) return `<ol>
+      <li>Oben rechts das Menü <b>⋮</b> öffnen${g.browser==="Samsung Internet"?" (unten rechts ≡)":""}.</li>
+      <li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen und bestätigen.</li></ol>
+      <p class="leise">Erscheint das nicht: Seite einmal neu laden und 30 Sekunden warten – Chrome bietet die Installation erst an, wenn die App vollständig geladen ist.</p>`;
+  if(g.mac && g.browser==="Safari") return `<ol><li>In der Menüleiste <b>Ablage → Zum Dock hinzufügen …</b></li><li><b>Hinzufügen</b> klicken.</li></ol>`;
+  if(g.browser==="Firefox") return `<p>Firefox kann Web-Apps am Computer nicht installieren. Bitte den Badplaner in <b>Chrome</b> oder <b>Edge</b> öffnen – dort geht es mit einem Klick.</p>`;
+  return `<ol><li>Rechts in der Adressleiste auf das Symbol <b>„App installieren“</b> klicken (Bildschirm mit Pfeil) –</li><li>oder Menü <b>⋮</b> bzw. <b>…</b> → <b>„Streamen, speichern und teilen“ → „Seite als App installieren“</b> (Chrome) bzw. <b>„Apps“ → „Diese Website als App installieren“</b> (Edge).</li></ol>
+    <p class="leise">Danach liegt der Badplaner im Startmenü und auf Wunsch in der Taskleiste.</p>`;
+}
 function appKarte(){
   if(APP.installiert) return `<section class="karte stapel"><h2>App</h2><p class="leise" style="margin:0">Der Badplaner läuft als App auf diesem Gerät. Neue Versionen werden automatisch geladen – du bekommst oben einen Hinweis.</p></section>`;
-  return `<section class="karte stapel" id="appKarte">
-    <h2>Als App installieren</h2>
-    <p class="leise" style="margin:0">Mit eigenem Symbol auf dem Startbildschirm, ohne Adressleiste, im Vollbild – wie eine App aus dem Store.</p>
-    ${APP.prompt ? `<div><button class="btn primär" id="appInstall">App installieren</button></div>`
-      : APP.ios ? `<ol class="leise" style="margin:0;padding-left:20px"><li>In <b>Safari</b> unten bzw. oben rechts auf <b>Teilen</b> tippen (Quadrat mit Pfeil).</li><li><b>Zum Home-Bildschirm</b> wählen und <b>Hinzufügen</b>.</li><li>Ab dann den Badplaner über das neue Symbol starten und einmal anmelden.</li></ol>`
-      : `<p class="leise" style="margin:0">In Chrome oder Edge: Menü (⋮) → <b>App installieren</b> bzw. <b>Badplaner installieren</b>. Am PC erscheint dafür auch ein Symbol rechts in der Adressleiste.</p>`}
-  </section>`;
+  return `<section class="karte stapel appanleitung" id="appKarte"><h2>Als App installieren</h2>${anleitung()}<p class="leise klein" id="appTechnik"></p></section>`;
+}
+async function appTechnik(){
+  const el = document.querySelectorAll("#appTechnik"); if(!el.length) return;
+  const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration().catch(()=>null) : null;
+  const g = geraet();
+  const t = `Technik: ${g.ios?"iOS":g.android?"Android":g.mac?"Mac":"PC"} · ${g.browser} · Offline-Dienst ${reg&&reg.active?"aktiv ✓":"noch nicht aktiv"} · Installation ${APP.prompt?"bereit ✓":g.ios?"über Teilen":"über Browsermenü"}`;
+  el.forEach(e=>e.textContent = t);
+}
+function zeigeAppKnopf(){
+  const k = document.getElementById("appKnopf"); if(!k) return;
+  k.hidden = APP.installiert;
+  k.onclick = () => { const d = document.getElementById("appDialog");
+    d.innerHTML = `<div class="stapel"><div class="zeile" style="justify-content:space-between;align-items:center"><h2 id="appDialogTitel" style="margin:0">Badplaner als App</h2><button class="btn klein text" id="appZu" aria-label="Schließen">✕</button></div>
+      <p class="leise" style="margin:0">Eigenes Symbol auf dem Startbildschirm, ohne Adressleiste, im Vollbild.</p>
+      <div class="appanleitung">${anleitung()}</div><p class="leise klein" id="appTechnik"></p></div>`;
+    d.showModal(); appTechnik();
+    document.getElementById("appZu").onclick = () => d.close();
+    d.onclick = e => { if(e.target === d) d.close(); };
+  };
 }
 function zeigeAppBand(){
   let el = document.getElementById("appband");
@@ -790,12 +829,12 @@ function zeigeAppBand(){
   el.innerHTML = text;
   const b = document.getElementById("appNeu"); if(b) b.onclick = () => { APP.update.postMessage("aktivieren"); };
 }
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); APP.prompt = e; if(ansicht==="produkte") render(); });
-window.addEventListener("appinstalled", () => { APP.prompt = null; APP.installiert = true; if(ansicht==="produkte") render(); });
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); APP.prompt = e; zeigeAppKnopf(); if(ansicht==="produkte") render(); });
+window.addEventListener("appinstalled", () => { APP.prompt = null; APP.installiert = true; zeigeAppKnopf(); document.getElementById("appDialog").open && document.getElementById("appDialog").close(); if(ansicht==="produkte") render(); });
 window.addEventListener("online", zeigeAppBand); window.addEventListener("offline", zeigeAppBand);
 document.addEventListener("click", async e => {
   if(e.target.id !== "appInstall" || !APP.prompt) return;
-  APP.prompt.prompt(); const r = await APP.prompt.userChoice; if(r.outcome === "accepted") APP.prompt = null; render();
+  APP.prompt.prompt(); const r = await APP.prompt.userChoice; if(r.outcome === "accepted"){ APP.prompt = null; const d=document.getElementById("appDialog"); if(d.open) d.close(); } render();
 });
 if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")){
   navigator.serviceWorker.register("sw.js").then(reg => {
@@ -809,7 +848,7 @@ if("serviceWorker" in navigator && (location.protocol === "https:" || location.h
   let neuGeladen = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if(neuGeladen) return; neuGeladen = true; location.reload(); });
 }
-zeigeAppBand();
+zeigeAppBand(); zeigeAppKnopf();
 sb.auth.onAuthStateChange((ev, session)=>{
   if(ev==="INITIAL_SESSION" || ((ev==="SIGNED_IN"||ev==="SIGNED_OUT") && (session?.user?.id)!==(S.user?.id))) setTimeout(()=>start(session),0);
 });
