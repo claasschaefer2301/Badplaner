@@ -1559,7 +1559,7 @@ function html() {
    </aside>
   </div>
 
-  <div class="layout">
+  <div class="layout${nur ? " layout-voll" : ""}">
     ${nur ? "" : `<section class="karte stapel"><div class="abschnitt klein"><span class="etikett">03</span><h2>Ausgewähltes Objekt</h2></div><div id="p3panel">${panel()}</div></section>`}
 
     <section class="karte stapel">
@@ -1591,22 +1591,66 @@ function legendeKunde() {
   const teile = Object.keys(namen).filter(k => da.has(k)).map(k => `<span><b>${TYPEN[k].kurz}</b> ${namen[k]}</span>`);
   return `<div class="zeile p3legende leise" style="gap:6px 16px">${teile.join("")}</div>`;
 }
-function kundenPanel() {
-  const g = plan.gestaltung;
-  if (ctx.nurAnsicht) {
-    const name = (obj, v) => esc(obj[v]?.name || v || "–");
-    const objekte = plan.objekte.filter(o => !WANDARTIG[o.typ] || (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2));
-    const beschr = o => {
+function beschreibeObjekt(o) {
       const t = TYPEN[o.typ].name, gr = `${fmtCm(o.w)} × ${fmtCm(o.d)}`;
       if (o.typ === "dusche") return `${t} ${gr}${o.opt.bodengleich !== false ? ", bodengleich" : ""}${o.opt.abtrennung === "vorhang" ? ", mit Duschvorhang" : o.opt.abtrennung === "keine" ? "" : ", mit Glaswand"}`;
       if (o.typ === "waschtisch") return `${t} ${fmtCm(o.w)}${o.opt.unterschrank === false ? ", unterfahrbar" : ", mit Unterschrank"}${o.opt.spiegel !== false ? ", mit Spiegel" : ""}`;
       if (o.typ === "heizkoerper") return o.opt.art === "platte" ? `Heizkörper ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `Badheizkörper ${fmtCm(o.w)}`;
+      if (o.typ === "vorwand") return `Vorwand ${o.opt.hoch === "raum" ? "raumhoch" : "halbhoch mit Ablage"}, ${fmtCm(o.w)} lang`;
       if (o.typ === "innenwand") return `Großer Durchgang ${fmtCm(o.opt.durchgang)} zwischen den Räumen`;
       if (o.typ === "wc") return `Wand-WC${o.mass?.ok ? `, Sitzhöhe ${Math.round(mass(o, "ok") * 100)} cm` : ""}`;
       return `${t} ${fmtCm(o.w)}`;
-    };
+    }
+function sichtbareObjekte(p) { return p.objekte.filter(o => !WANDARTIG[o.typ] || o.typ === "vorwand" || (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2)); }
+function gestaltungText(p) {
+  const g = p.gestaltung, n = (obj, v) => obj[v]?.name || v || "–";
+  return [["Wandfliese", n(WANDFLIESEN, g.wand)], ["Fliesen", g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : "1,20 m, darüber Putz"], ["Boden", n(BOEDEN, g.boden)], ["Armaturen", n(ARMATUREN, g.armatur)], ["Möbel", n(MOEBEL, g.moebel)]];
+}
+/* Bilder und Texte für Kunden-PDF: rendert Vorher/Nachher unsichtbar */
+async function bericht(daten) {
+  const h = huelleAus(daten);
+  const alt = { plan, huelle, renderer, ansichtKamera, ansicht, auswahl };
+  const cv = document.createElement("canvas");
+  cv.style.cssText = "position:fixed;left:-4000px;top:0;width:1200px;height:820px;pointer-events:none";
+  document.body.appendChild(cv);
+  const out = { varianten: {} };
+  try {
+    const r = new Renderer(cv);
+    renderer = r; huelle = h; ansicht = "kunde"; auswahl = null;
+    for (const k of ["ist", "neu"]) {
+      const p = h.varianten[k]; if (!p) continue;
+      plan = p;
+      const sz = baueSzene(p, "kunde"); r.setze(sz.meshes, sz.raum);
+      const bilder = {};
+      for (const m of ["ecke", "oben"]) {
+        kameraStart(m); r.zeichne();
+        bilder[m] = cv.toDataURL("image/jpeg", 0.88);
+        await new Promise(res => setTimeout(res, 30));
+      }
+      const b = p.barrierefrei ? barrierePruefung(p) : null;
+      out.varianten[k] = {
+        bilder, svg: svgPlan().replace(/ id="p3svg"/, ""),
+        flaeche: Math.abs(flaeche(polygon(p.raum))), hoehe: p.raum.hoehe,
+        gestaltung: gestaltungText(p),
+        objekte: sichtbareObjekte(p).map(beschreibeObjekt),
+        barriere: b ? { titel: bfStufe(p) === "R" ? "Rollstuhlgerecht nach DIN 18040-2 (R)" : "Barrierefrei nach DIN 18040-2", ok: b.ok, fehlt: b.fehlt } : null,
+      };
+    }
+    try { r.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (_) { }
+  } finally {
+    cv.remove();
+    plan = alt.plan; huelle = alt.huelle; renderer = alt.renderer; ansichtKamera = alt.ansichtKamera; ansicht = alt.ansicht; auswahl = alt.auswahl;
+  }
+  return out;
+}
+function kundenPanel() {
+  const g = plan.gestaltung;
+  if (ctx.nurAnsicht) {
+    const name = (obj, v) => esc(obj[v]?.name || v || "–");
+    const objekte = sichtbareObjekte(plan);
+    const beschr = beschreibeObjekt;
     const k = ctx.preise ? kosten() : null;
-    return `
+    return `<div class="p3kv"><div>
     <h2>Gestaltung</h2>
     <dl class="summe">
       <dt>Wandfliese</dt><dd>${name(WANDFLIESEN, g.wand)}</dd>
@@ -1614,9 +1658,9 @@ function kundenPanel() {
       <dt>Boden</dt><dd>${name(BOEDEN, g.boden)}</dd>
       <dt>Armaturen</dt><dd>${name(ARMATUREN, g.armatur)}</dd>
       <dt>Möbel</dt><dd>${name(MOEBEL, g.moebel)}</dd>
-    </dl>
-    <h2 style="margin-top:6px">${huelle.aktiv === "ist" ? "Heute im Bad" : "Ausstattung"}</h2>
-    <ul class="p3dbl">${objekte.map(o => `<li>${esc(beschr(o))}</li>`).join("")}</ul>
+    </dl></div><div>
+    <h2>${huelle.aktiv === "ist" ? "Heute im Bad" : "Ausstattung"}</h2>
+    <ul class="p3dbl">${objekte.map(o => `<li>${esc(beschr(o))}</li>`).join("")}</ul></div></div>
     ${huelle.aktiv === "neu" ? barrierePanel() : ""}
     ${k && huelle.aktiv === "neu" ? `<h2 style="margin-top:6px">Kostenrahmen</h2><dl class="summe"><dt>Voraussichtlich</dt><dd class="gross">${ctx.eur(k.von)} – ${ctx.eur(k.bis)}</dd></dl>` : ""}`;
   }
@@ -1937,6 +1981,7 @@ function kiGrundriss(p, eye, n, de = false) {
 
 window.Plan3D = {
   kiPlan,
+  bericht,
   async zeige(box, c) {
     ctx = { ...c, box };
     box.innerHTML = `<p class="leise">3D-Plan wird geladen …</p>`;
