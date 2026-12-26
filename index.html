@@ -6,11 +6,16 @@
 <meta name="theme-color" content="#121212">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Badplaner">
-<link rel="apple-touch-icon" href="logo.jpg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="application-name" content="Badplaner">
 <title>Schaefer Badplaner</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 <header class="kopf"><div class="band" id="firmenband">Heizung · Bäder · Wärmepumpen · erneuerbare Energien</div><div class="kopf-in">
@@ -550,6 +555,7 @@ async function renderProdukte(){
       </form>
       ${S.pwOk?'<div class="hinweis">Passwort geändert.</div>':""}
     </section>
+    ${appKarte()}
     <section class="karte stapel">
       <h2>Firma</h2>
       <p class="leise" style="margin:0">Name, Logo und Firmenfarbe erscheinen in der App und auf der Anmeldeseite.</p>
@@ -762,6 +768,48 @@ async function start(session){
     await ladeStamm(); setzeStandardHaken(); await ladeProjekte(); render();
   });
 }
+/* ---------- Als App: Installation, Updates, Offline ---------- */
+const APP = { prompt:null, update:null, ios: /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1),
+  installiert: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true };
+function appKarte(){
+  if(APP.installiert) return `<section class="karte stapel"><h2>App</h2><p class="leise" style="margin:0">Der Badplaner läuft als App auf diesem Gerät. Neue Versionen werden automatisch geladen – du bekommst oben einen Hinweis.</p></section>`;
+  return `<section class="karte stapel" id="appKarte">
+    <h2>Als App installieren</h2>
+    <p class="leise" style="margin:0">Mit eigenem Symbol auf dem Startbildschirm, ohne Adressleiste, im Vollbild – wie eine App aus dem Store.</p>
+    ${APP.prompt ? `<div><button class="btn primär" id="appInstall">App installieren</button></div>`
+      : APP.ios ? `<ol class="leise" style="margin:0;padding-left:20px"><li>In <b>Safari</b> unten bzw. oben rechts auf <b>Teilen</b> tippen (Quadrat mit Pfeil).</li><li><b>Zum Home-Bildschirm</b> wählen und <b>Hinzufügen</b>.</li><li>Ab dann den Badplaner über das neue Symbol starten und einmal anmelden.</li></ol>`
+      : `<p class="leise" style="margin:0">In Chrome oder Edge: Menü (⋮) → <b>App installieren</b> bzw. <b>Badplaner installieren</b>. Am PC erscheint dafür auch ein Symbol rechts in der Adressleiste.</p>`}
+  </section>`;
+}
+function zeigeAppBand(){
+  let el = document.getElementById("appband");
+  const text = APP.update ? `Neue Version verfügbar. <button class="btn klein" id="appNeu">Jetzt laden</button>`
+    : !navigator.onLine ? `Keine Internetverbindung – Projekte und Bilder werden geladen, sobald das Netz zurück ist.` : "";
+  if(!text){ if(el) el.remove(); return; }
+  if(!el){ el = document.createElement("div"); el.id = "appband"; el.setAttribute("role","status"); document.body.prepend(el); }
+  el.innerHTML = text;
+  const b = document.getElementById("appNeu"); if(b) b.onclick = () => { APP.update.postMessage("aktivieren"); };
+}
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); APP.prompt = e; if(ansicht==="produkte") render(); });
+window.addEventListener("appinstalled", () => { APP.prompt = null; APP.installiert = true; if(ansicht==="produkte") render(); });
+window.addEventListener("online", zeigeAppBand); window.addEventListener("offline", zeigeAppBand);
+document.addEventListener("click", async e => {
+  if(e.target.id !== "appInstall" || !APP.prompt) return;
+  APP.prompt.prompt(); const r = await APP.prompt.userChoice; if(r.outcome === "accepted") APP.prompt = null; render();
+});
+if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")){
+  navigator.serviceWorker.register("sw.js").then(reg => {
+    const pruefe = w => { if(!w) return; w.addEventListener("statechange", () => { if(w.state === "installed" && navigator.serviceWorker.controller){ APP.update = w; zeigeAppBand(); } }); };
+    if(reg.waiting && navigator.serviceWorker.controller){ APP.update = reg.waiting; zeigeAppBand(); }
+    reg.addEventListener("updatefound", () => pruefe(reg.installing));
+    // beim Zurückholen der App und stündlich nach Updates schauen
+    document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") reg.update().catch(()=>{}); });
+    setInterval(() => reg.update().catch(()=>{}), 3600e3);
+  }).catch(()=>{});
+  let neuGeladen = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if(neuGeladen) return; neuGeladen = true; location.reload(); });
+}
+zeigeAppBand();
 sb.auth.onAuthStateChange((ev, session)=>{
   if(ev==="INITIAL_SESSION" || ((ev==="SIGNED_IN"||ev==="SIGNED_OUT") && (session?.user?.id)!==(S.user?.id))) setTimeout(()=>start(session),0);
 });

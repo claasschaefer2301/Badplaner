@@ -1,0 +1,23 @@
+{
+  "id": "./",
+  "name": "Schaefer Badplaner",
+  "short_name": "Badplaner",
+  "description": "Badplanung vor Ort: Foto-Entwurf, 3D-Plan, Kundenlink und PDF.",
+  "lang": "de",
+  "start_url": "./?quelle=app",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#121212",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Projekte", "url": "./?quelle=app", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
