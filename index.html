@@ -870,10 +870,14 @@ function anleitung(){
       <li>Oben rechts <b>„Hinzufügen“</b> tippen.</li>
       <li>Badwerk ab jetzt über das neue Symbol starten und dort einmal anmelden.</li></ol>
       <p class="leise">Fehlt „Zum Home-Bildschirm“: ganz unten in der Teilen-Liste auf „Aktionen bearbeiten“ und es hinzufügen.</p>`;
-  if(g.android) return `<ol>
-      <li>Oben rechts das Menü <b>⋮</b> öffnen${g.browser==="Samsung Internet"?" (unten rechts ≡)":""}.</li>
-      <li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen und bestätigen.</li></ol>
-      <p class="leise">Erscheint das nicht: Seite einmal neu laden und 30 Sekunden warten – Chrome bietet die Installation erst an, wenn die App vollständig geladen ist.</p>`;
+  if(g.android) return `${g.browser==="Samsung Internet" ? `<ol>
+      <li>Steht oben links ein <b>✕</b> und hat das Menü nur drei Einträge? Dann ist die Seite aus WhatsApp, Mail o. Ä. geöffnet – dort geht keine Installation. Menü <b>⋮</b> → <b>„In Samsung Browser öffnen“</b>.</li>
+      <li>Im Samsung Browser in der Adressleiste auf das Symbol <b>„Installieren“</b> tippen (Pfeil nach unten) – oder unten rechts <b>≡</b> → <b>„Seite hinzufügen zu“</b> → <b>„Startbildschirm“</b>.</li>
+      <li>Mit <b>„Installieren“</b> bzw. <b>„Hinzufügen“</b> bestätigen.</li></ol>` : `<ol>
+      <li>Steht oben links ein <b>✕</b>? Dann ist die Seite aus einer anderen App geöffnet – Menü <b>⋮</b> → <b>„In Chrome öffnen“</b>.</li>
+      <li>Oben rechts das Menü <b>⋮</b> öffnen.</li>
+      <li><b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen und bestätigen.</li></ol>`}
+      <p class="leise">Erscheint das nicht: Seite einmal neu laden und 30 Sekunden warten – der Browser bietet die Installation erst an, wenn die App vollständig geladen ist.</p>`;
   if(g.mac && g.browser==="Safari") return `<ol><li>In der Menüleiste <b>Ablage → Zum Dock hinzufügen …</b></li><li><b>Hinzufügen</b> klicken.</li></ol>`;
   if(g.browser==="Firefox") return `<p>Firefox kann Web-Apps am Computer nicht installieren. Bitte Badwerk in <b>Chrome</b> oder <b>Edge</b> öffnen – dort geht es mit einem Klick.</p>`;
   return `<ol><li>Rechts in der Adressleiste auf das Symbol <b>„App installieren“</b> klicken (Bildschirm mit Pfeil) –</li><li>oder Menü <b>⋮</b> bzw. <b>…</b> → <b>„Streamen, speichern und teilen“ → „Seite als App installieren“</b> (Chrome) bzw. <b>„Apps“ → „Diese Website als App installieren“</b> (Edge).</li></ol>
