@@ -1606,21 +1606,56 @@ function gestaltungText(p) {
   const g = p.gestaltung, n = (obj, v) => obj[v]?.name || v || "–";
   return [["Wandfliese", n(WANDFLIESEN, g.wand)], ["Fliesen", g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : "1,20 m, darüber Putz"], ["Boden", n(BOEDEN, g.boden)], ["Armaturen", n(ARMATUREN, g.armatur)], ["Möbel", n(MOEBEL, g.moebel)]];
 }
+/* Daten für die Montageunterlage (globales plan = p) */
+function monteurDaten(p) {
+  const HAUPT = { wc: ["wc"], waschtisch: ["waschtisch", "waschtischarmatur"], dusche: ["duschwanne", "duscharmatur"], wanne: ["badewanne", "wannenarmatur"] };
+  const P = ctx.produkte.filter(x => x.stufe === p.stufe && x.aktiv !== false);
+  const n = leitungen(p), W = waende(p.raum);
+  const objekte = p.objekte.filter(o => o.typ !== "innenwand").map(o => {
+    const z = zeichnungTeile(o), am = achsmasse(p, o);
+    const ym = Math.max(1.2, ...z.F.map(q => q.y1), ...z.H.map(x => x[1])) + 0.1;
+    const lab = Object.fromEntries((MASSE[o.typ] || []).map(([k, l]) => [k, l]));
+    const produkte = (HAUPT[o.typ] || []).map(k => P.find(x => x.kategorie === k)).filter(Boolean);
+    if (o.typ === "waschtisch" && o.opt.spiegel !== false) { const sp = P.find(x => x.kategorie === "spiegel"); if (sp) produkte.push(sp); }
+    return {
+      id: o.id, typ: o.typ, name: o.typ === "heizkoerper" ? (o.opt.art === "platte" ? "Heizkörper" : "Badheizkörper") : TYPEN[o.typ].name, text: beschreibeObjekt(o),
+      groesse: `${Math.round(o.w * 100)} × ${Math.round(o.d * 100)} cm`,
+      achse: isFinite(am.links) && o.typ !== "vorwand" ? `${Math.round(am.links * 100)} cm / ${Math.round(am.rechts * 100)} cm` : "",
+      svg: svgAnsicht(z.F, o.w, z.P, z.H, "Ansicht", null, ym),
+      hoehen: z.H.map(([k, hh]) => [lab[k] || (k === "oben" ? "Oberkante" : k), Math.round(hh * 100) + " cm"]),
+      produkte: produkte.map(x => ({ id: x.id, hersteller: x.hersteller || "", bezeichnung: x.bezeichnung, artikelnummer: x.artikelnummer || "", zeichnungen: x.zeichnungen || [], datenblatt_pfad: x.datenblatt_pfad || null, datenblatt_url: x.datenblatt_url || null, seite: x.produkt_seite || null })),
+    };
+  });
+  const material = [];
+  objekte.forEach(o => o.produkte.forEach(x => { const m = material.find(y => y.id === x.id); if (m) m.menge++; else material.push({ ...x, menge: 1 }); }));
+  const strang = p.strang ? `Wand ${WAND(clamp(p.strang.wand, 0, W.length - 1))}, ${fmtM(p.strang.pos)} vom Wandanfang` : "";
+  return {
+    leitungen: ["kw", "ww", "aw50", "aw100"].filter(m => n.laenge[m] > 0.005).map(m => [MEDIEN[m].name, fmtM(n.laenge[m])]),
+    gefaelle: n.anzahl ? `Entferntester Abwasseranschluss ${fmtCm(n.maxFall)} über Rohsohle am Strang` : "",
+    strang, hinweise: hinweise(p), notizen: p.notizen || {}, objekte, material,
+    stufe: ctx.einst[p.stufe]?.bezeichnung || p.stufe,
+    raumform: polygon(p.raum).length + " Ecken",
+    waende: W.map(w => [`Wand ${WAND(w.i)}`, fmtM(w.len)]),
+    tueren: (p.raum.tueren || []).map((t, i) => `Tür ${i + 1}: Wand ${WAND(t.wand)}, ${fmtM(t.pos)} vom Wandanfang, ${fmtCm(t.breite)} breit`),
+    fenster: p.raum.fenster ? `Fenster: Wand ${WAND(p.raum.fenster.wand)}, ${fmtM(p.raum.fenster.pos)} vom Wandanfang, ${fmtCm(p.raum.fenster.breite)} breit, Brüstung ${fmtCm(p.raum.fenster.bruestung)}` : "",
+  };
+}
 /* Bilder und Texte für Kunden-PDF: rendert Vorher/Nachher unsichtbar */
-async function bericht(daten) {
-  const h = huelleAus(daten);
-  const alt = { plan, huelle, renderer, ansichtKamera, ansicht, auswahl };
+async function bericht(daten, opt = {}) {
+  const h = huelleAus(daten), monteur = !!opt.monteur;
+  const alt = { plan, huelle, renderer, ansichtKamera, ansicht, auswahl, ctx };
+  ctx = { produkte: [], bausteine: [], einst: {}, eur: v => v, ...(ctx || {}), ...(opt.ctx || {}) };
   const cv = document.createElement("canvas");
   cv.style.cssText = "position:fixed;left:-4000px;top:0;width:1200px;height:820px;pointer-events:none";
   document.body.appendChild(cv);
   const out = { varianten: {} };
   try {
     const r = new Renderer(cv);
-    renderer = r; huelle = h; ansicht = "kunde"; auswahl = null;
+    renderer = r; huelle = h; ansicht = monteur ? "installateur" : "kunde"; auswahl = null;
     for (const k of ["ist", "neu"]) {
       const p = h.varianten[k]; if (!p) continue;
       plan = p;
-      const sz = baueSzene(p, "kunde"); r.setze(sz.meshes, sz.raum);
+      const sz = baueSzene(p, ansicht); r.setze(sz.meshes, sz.raum);
       const bilder = {};
       for (const m of ["ecke", "oben"]) {
         kameraStart(m); r.zeichne();
@@ -1635,11 +1670,12 @@ async function bericht(daten) {
         objekte: sichtbareObjekte(p).map(beschreibeObjekt),
         barriere: b ? { titel: bfStufe(p) === "R" ? "Rollstuhlgerecht nach DIN 18040-2 (R)" : "Barrierefrei nach DIN 18040-2", ok: b.ok, fehlt: b.fehlt } : null,
       };
+      if (monteur) Object.assign(out.varianten[k], monteurDaten(p));
     }
     try { r.gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch (_) { }
   } finally {
     cv.remove();
-    plan = alt.plan; huelle = alt.huelle; renderer = alt.renderer; ansichtKamera = alt.ansichtKamera; ansicht = alt.ansicht; auswahl = alt.auswahl;
+    plan = alt.plan; huelle = alt.huelle; renderer = alt.renderer; ansichtKamera = alt.ansichtKamera; ansicht = alt.ansicht; auswahl = alt.auswahl; ctx = alt.ctx;
   }
   return out;
 }

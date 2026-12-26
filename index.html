@@ -15,7 +15,7 @@
 <title>Schaefer Badplaner</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
 <header class="kopf"><div class="band" id="firmenband">Heizung · Bäder · Wärmepumpen · erneuerbare Energien</div><div class="kopf-in">
@@ -36,8 +36,8 @@
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=25"></script>
-<script src="kunde-pdf.js?v=1"></script>
+<script src="plan3d.js?v=26"></script>
+<script src="kunde-pdf.js?v=2"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVka3Z4bnpjY295b2FpemFxcXdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM2MjY4NjIsImV4cCI6MjA5OTIwMjg2Mn0.EBORTtkeNmglUY12Jx0bF74ZcDvGSwKqekmwxFFttRo";
@@ -276,6 +276,7 @@ async function ladeFreigabe(){
   if(error) throw error; S.freigabe = (data||[])[0] || null; S.freigabeGeladen = S.projekt.id;
 }
 function renderKunde(){
+  if(S.montage && S.montage.projekt !== S.projekt.id) S.montage = null;
   if(S.freigabeGeladen !== S.projekt.id){ app.innerHTML = `<div class="stapel">${projektKopf()}<p class="leise">Wird geladen …</p></div>`; bindeKopf(); lade(async()=>{ await ladeFreigabe(); render(); }); return; }
   const f = S.freigabe, url = kundenLink(f), e = neuesterEntwurf(), K = S.kundeStatus || {};
   const bild = b => b && S.urls[b.storage_pfad] ? `<img src="${esc(S.urls[b.storage_pfad])}" alt="">` : `<div class="kd-leer">kein Foto</div>`;
@@ -309,6 +310,25 @@ function renderKunde(){
         ${!e.nachher ? `<p class="leise klein">Noch kein Foto-Entwurf – das PDF nimmt dann die 3D-Ansicht als Titelbild.</p>` : ""}
         <div class="zeile"><button class="btn primär" id="kdPdf" ${K.pdf?"disabled":""}>${K.pdf ? "PDF wird erstellt …" : "PDF erstellen"}</button>${K.pdfName?`<span class="leise klein">Gespeichert: ${esc(K.pdfName)}</span>`:""}</div>
       </section>
+      <section class="kd-karte kd-monteur">
+        <span class="etikett">C · Monteur</span>
+        <h2 class="kd-titel">Montageunterlage</h2>
+        <p class="leise">Alles für die Baustelle in einem PDF: 3D mit Leitungen, Grundriss mit Maßen, Türen, Fenster und Fallstrang, Leitungslängen und Gefälle, Kollisionshinweise, Notizen, Materialliste mit Artikelnummern, Maßskizzen je Objekt mit allen Höhen über OKFF, Bestand zum Rückbau und die hinterlegten Maßzeichnungen und Datenblätter der Hersteller. Ohne Preise.</p>
+        <div class="zeile">
+          <button class="btn primär" id="kdMont" ${K.mont?"disabled":""}>${K.mont ? "Wird erstellt …" : S.montage ? "Neu erstellen" : "Montage-PDF erstellen"}</button>
+          <button class="btn" id="kdMq" ${K.mq?"disabled":""}>${K.mqOk ? "Kopiert ✓" : K.mq ? "Wird vorbereitet …" : "Text für MeisterQ kopieren"}</button>
+        </div>
+        ${S.montage ? `<div class="kd-fertig">
+          <span class="etikett">Fertig · ${esc(S.montage.name)}</span>
+          <div class="zeile">
+            <button class="btn primär" id="kdMTeilen">${KANN_TEILEN ? "Aufs Handy senden / Teilen …" : "Herunterladen"}</button>
+            ${KANN_TEILEN ? `<button class="btn" id="kdMLaden">Herunterladen</button>` : ""}
+            <button class="btn" id="kdMDruck">Drucken</button>
+          </div>
+          ${S.montage.ohne ? `<p class="leise klein">${S.montage.ohne} Produkt(e) ohne Herstellerzeichnung: ${esc(S.montage.ohneNamen)}. Unter Einstellungen → Produkte als PDF oder Bild hochladen oder den Link zum Datenblatt eintragen – dann kommt die Zeichnung automatisch mit ins PDF.</p>` : `<p class="leise klein">Alle Herstellerzeichnungen sind enthalten.</p>`}
+        </div>` : ""}
+        <p class="leise klein">MeisterQ: Den Text beim Auftrag einfügen (Notiz oder KI-Chat) und das PDF als Dokument am Auftrag anhängen.</p>
+      </section>
     </div>
   </div>`;
   bindeKopf();
@@ -339,6 +359,61 @@ function renderKunde(){
       setze({ pdf:false, pdfName:name });
     }catch(err){ S.kundeStatus = { ...(S.kundeStatus||{}), pdf:false }; setFehler("PDF: " + (err.message||err)); render(); }
   };
+  const bericht3 = async () => {
+    const { data, error } = await sb.from("bad_plaene").select("daten").eq("projekt_id",S.projekt.id).maybeSingle();
+    if(error) throw error;
+    if(!data?.daten) throw new Error("Für dieses Projekt gibt es noch keinen 3D-Plan.");
+    return Plan3D.bericht(data.daten, { monteur:true, ctx:{ produkte:S.produkte, bausteine:S.bausteine, einst:S.einst, eur } });
+  };
+  btn("kdMont").onclick = async () => {
+    setze({ mont:true });
+    try{
+      const bericht = await bericht3();
+      const holeDatei = async (pfad, roh) => {
+        const { data:blob } = await sb.storage.from("bad-datenblaetter").download(pfad);
+        if(!blob) return null;
+        if(roh) return await blob.arrayBuffer();
+        return await new Promise(r=>{ const fr=new FileReader(); fr.onload=()=>r(fr.result); fr.onerror=()=>r(null); fr.readAsDataURL(blob); });
+      };
+      const { blob, name } = await KundenPDF.monteur({ firma:S.firma, logo:logoUrl(), kunde:S.projekt.kunde, ort:S.projekt.ort, bericht, holeDatei });
+      const v = bericht.varianten.neu || bericht.varianten.ist;
+      const ohne = v.material.filter(m=>!m.datenblatt_pfad);
+      S.montage = { blob, name, ohne:ohne.length, ohneNamen: ohne.map(m=>m.artikelnummer||m.bezeichnung).join(", "), projekt:S.projekt.id };
+      setze({ mont:false });
+    }catch(err){ S.kundeStatus = { ...(S.kundeStatus||{}), mont:false }; setFehler("Montage-PDF: " + (err.message||err)); render(); }
+  };
+  if(btn("kdMTeilen")) btn("kdMTeilen").onclick = () => KundenPDF.teile(S.montage.blob, S.montage.name, `Montage ${S.projekt.kunde}`).catch(()=>{});
+  if(btn("kdMLaden")) btn("kdMLaden").onclick = () => KundenPDF.speichereBlob(S.montage.blob, S.montage.name);
+  if(btn("kdMDruck")) btn("kdMDruck").onclick = () => KundenPDF.drucke(S.montage.blob);
+  btn("kdMq").onclick = async () => {
+    setze({ mq:true, mqOk:false });
+    try{
+      const t = meisterqText(await bericht3());
+      try{ await navigator.clipboard.writeText(t); } catch(_){ const ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+      setze({ mq:false, mqOk:true }); setTimeout(()=>{ if(S.kundeStatus){ S.kundeStatus.mqOk=false; } }, 4000);
+    }catch(err){ S.kundeStatus = { ...(S.kundeStatus||{}), mq:false }; setFehler("MeisterQ-Text: " + (err.message||err)); render(); }
+  };
+}
+const KANN_TEILEN = (()=>{ try{ return !!(navigator.canShare && navigator.canShare({ files:[new File(["x"],"t.pdf",{type:"application/pdf"})] })); }catch(_){ return false; } })();
+function meisterqText(bericht){
+  const v = bericht.varianten.neu || bericht.varianten.ist, ist = bericht.varianten.neu ? bericht.varianten.ist : null;
+  const z = [];
+  z.push(`BADUMBAU ${S.projekt.kunde}${S.projekt.ort ? ", " + S.projekt.ort : ""} – Montageangaben aus dem Badplaner (Stand ${new Date().toLocaleDateString("de-DE")})`);
+  z.push(`Raum: ${Number(v.flaeche).toLocaleString("de-DE",{maximumFractionDigits:2})} m², Raumhöhe ${Number(v.hoehe).toLocaleString("de-DE",{minimumFractionDigits:2})} m; Wände ${v.waende.map(w=>w.join(" ")).join(", ")}`);
+  [...v.tueren, v.fenster].filter(Boolean).forEach(t=>z.push(t));
+  if(v.strang) z.push(`Fallstrang: ${v.strang}`);
+  if(ist) z.push("", "RÜCKBAU (Bestand):", ...ist.objekte.map(o=>"- "+o.text));
+  z.push("", "NEU:");
+  v.objekte.forEach(o=>{ z.push(`- ${o.text} (${o.groesse}${o.achse?", Achse "+o.achse:""})${o.hoehen.length?" – "+o.hoehen.map(h=>h.join(" ")).join(", "):""}`); });
+  z.push("", "MATERIAL:");
+  v.material.forEach(m=>z.push(`- ${m.menge}x ${m.artikelnummer?m.artikelnummer+" ":""}${m.hersteller?m.hersteller+" ":""}${m.bezeichnung}`));
+  if(v.leitungen.length) z.push("", "LEITUNGEN (Richtwerte): " + v.leitungen.map(l=>l.join(" ")).join(", "));
+  if(v.gefaelle) z.push(v.gefaelle);
+  if(v.hinweise.length) z.push("", "ACHTUNG:", ...v.hinweise.map(h=>"- "+h));
+  const N = v.notizen||{}; const nz = [["Boden",N.boden],["Fliese",N.fliese],["Strang",N.strang],["Notiz",N.text]].filter(([,x])=>x&&String(x).trim());
+  if(nz.length) z.push("", "NOTIZEN:", ...nz.map(([k,x])=>`- ${k}: ${x}`));
+  if(v.barriere) z.push("", v.barriere.titel + (v.barriere.fehlt.length ? " – offen: " + v.barriere.fehlt.join("; ") : " – alle Prüfpunkte erfüllt"));
+  return z.join("\n");
 }
 function mailText(url){
   const f = S.firma || {};
@@ -636,7 +711,7 @@ async function renderProdukte(){
         <td>${esc(p.bezeichnung)}<br><span class="leise">${esc(p.hersteller||"")} ${esc(p.serie||"")} · ${esc(p.artikelnummer||"")} · ${esc(p.preis_quelle||"")}</span></td>
         <td><input type="number" id="pr_${p.id}" value="${p.preis_eur??""}" min="0" step="0.01" data-preis="${p.id}" placeholder="fehlt"></td>
         <td style="min-width:220px"><input type="text" id="dbu_${p.id}" value="${esc(p.datenblatt_url||"")}" data-dburl="${p.id}" placeholder="Link zum Datenblatt (https://…)" style="min-height:38px;padding:6px 8px">
-          <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?'<span class="leise">PDF hinterlegt</span>':""}<label class="btn klein" for="dbf_${p.id}">PDF/Bild hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
+          <div class="zeile" style="gap:6px;margin-top:4px">${p.datenblatt_pfad?`<span class="leise">${/\.pdf$/i.test(p.datenblatt_pfad)?"PDF":"Bild"} hinterlegt ✓</span>`:""}<label class="btn klein" for="dbf_${p.id}">PDF/Bild hochladen<input type="file" id="dbf_${p.id}" accept="application/pdf,image/*" data-dbdatei="${p.id}" hidden></label></div></td>
         <td><div class="stapel" style="gap:6px"><label class="btn klein" for="bild_${p.id}">Foto<input type="file" id="bild_${p.id}" accept="image/*" data-bild="${p.id}" hidden></label><button class="btn klein" data-bildlink="${p.id}" title="Produktseite des Herstellers oder Bild-Link einfügen">Foto per Link</button><button class="btn klein text" data-aus="${p.id}">Ausblenden</button></div></td>
       </tr>`).join("")}
       </tbody></table></div>
@@ -708,7 +783,14 @@ async function renderProdukte(){
     const v = i.value.trim();
     if(v && !/^https?:\/\//i.test(v)) throw new Error("Der Link muss mit https:// beginnen.");
     const { error } = await sb.from("bad_produkte").update({ datenblatt_url: v||null }).eq("id", i.dataset.dburl);
-    if(error) throw error; S.produkte.find(x=>x.id===i.dataset.dburl).datenblatt_url = v||null;
+    if(error) throw error; const pr = S.produkte.find(x=>x.id===i.dataset.dburl); pr.datenblatt_url = v||null;
+    if(v && /^https:/i.test(v)){
+      // Datei hinter dem Link holen, damit sie in die Montageunterlage eingebunden werden kann
+      const { data:r, error:e3 } = await sb.functions.invoke("bad-datenblatt", { body:{ produkt_id: pr.id } });
+      if(e3) throw e3;
+      if(r?.fehler) throw new Error("Datenblatt: " + r.fehler);
+      pr.datenblatt_pfad = r.datenblatt_pfad; renderProdukte();
+    }
   }));
   app.querySelectorAll("[data-dbdatei]").forEach(i=>i.onchange=()=>lade(async()=>{
     const f = i.files[0]; if(!f) return;

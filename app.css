@@ -256,3 +256,5 @@ footer.fuss{background:var(--flaeche);margin:0;padding:28px 24px 36px;font-size:
 @media (max-width:600px){.appknopf .lang{display:none}.appknopf .kurz{display:inline}.appknopf{min-height:32px;padding:6px 12px}}
 .appanleitung{display:grid;gap:12px}
 @media (max-width:600px){.kopf nav{flex-wrap:nowrap}.kopf nav .btn{padding:6px 7px}.kopf img{height:26px}}
+.kd-fertig{background:#fff;border:1px solid var(--rand);padding:14px;display:flex;flex-direction:column;gap:10px}
+.kd-fertig p{margin:0}

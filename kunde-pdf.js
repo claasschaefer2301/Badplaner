@@ -190,6 +190,181 @@
     return doc;
   }
 
+
+  /* ====================== Montageunterlage für den Monteur ====================== */
+  const PDFLIB_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";
+  function ladeLib(url, test) {
+    return new Promise((res, rej) => {
+      if (test()) return res();
+      const s = document.createElement("script"); s.src = url; s.onload = () => res(); s.onerror = () => rej(new Error("Baustein konnte nicht geladen werden. Internetverbindung prüfen."));
+      document.head.appendChild(s);
+    });
+  }
+  async function erstelleMonteur(o) {
+    await ladeSkript(JSPDF_URL);
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+    const f = o.firma || {}, B = o.bericht.varianten, neu = B.neu || B.ist, ist = B.neu ? B.ist : null;
+    const ROT = [178, 52, 40];
+    const logo = await bildInfo(await alsDataUrl(o.logo));
+    const b = {
+      ecke: await bildInfo(neu.bilder.ecke), oben: await bildInfo(neu.bilder.oben), plan: await svgZuBild(neu.svg),
+      istEcke: ist ? await bildInfo(ist.bilder.ecke) : null, istPlan: ist ? await svgZuBild(ist.svg) : null,
+    };
+    for (const ob of neu.objekte) ob._bild = await svgZuBild(ob.svg);
+
+    const farbe = c => doc.setTextColor(...c);
+    const schrift = (gr, st = "normal") => { doc.setFont("helvetica", st); doc.setFontSize(gr); };
+    const etikett = (t, x, y, c = GRAU, align = "left") => { schrift(7.2, "bold"); farbe(c); doc.text(txt(t).toUpperCase(), x, y, { charSpace: 0.35, align }); };
+    const passe = (bi, x, y, w, h) => { if (!bi) return 0; const s = Math.min(w / bi.w, h / bi.h); doc.addImage(bi.url, "JPEG", x + (w - bi.w * s) / 2, y, bi.w * s, bi.h * s, undefined, "FAST"); return bi.h * s; };
+    const kopf = titel => {
+      doc.setFillColor(...SCHWARZ); doc.rect(0, 0, A4.w, 7, "F");
+      schrift(6.8, "bold"); farbe([235, 235, 230]); doc.text("MONTAGEUNTERLAGE · NUR FÜR DEN INTERNEN GEBRAUCH", RAND, 4.6, { charSpace: 0.4 });
+      schrift(6.8, "normal"); doc.text(txt(`${o.kunde}${o.ort ? " · " + o.ort : ""}`).toUpperCase(), A4.w - RAND, 4.6, { align: "right", charSpace: 0.4 });
+      schrift(20, "bold"); farbe(SCHWARZ); doc.text(txt(titel).toUpperCase(), RAND, 21);
+      doc.setDrawColor(...SCHWARZ); doc.setLineWidth(0.5); doc.line(RAND, 24.5, A4.w - RAND, 24.5);
+      return 31;
+    };
+    const fuss = () => {
+      const y = A4.h - 11; doc.setDrawColor(...LINIE); doc.setLineWidth(0.25); doc.line(RAND, y, A4.w - RAND, y);
+      schrift(7, "normal"); farbe(GRAU); doc.text(txt(`${f.name || ""}${f.telefon ? " · Tel. " + f.telefon : ""}  ·  Maße in cm über OKFF, vor Ort prüfen`), RAND, y + 4.2);
+    };
+    let y = 0;
+    const neueSeite = t => { fuss(); doc.addPage(); y = kopf(t); };
+    const platz = (h, t) => { if (y + h > A4.h - 16) neueSeite(t); };
+    const tabelle = (zeilen, x, w, tTitel, links = 0.42) => {
+      zeilen.forEach(([a, v]) => {
+        const t = doc.splitTextToSize(txt(v), w * (1 - links) - 2); platz(4.6 * t.length + 1, tTitel);
+        schrift(8.6, "normal"); farbe(GRAU); doc.text(txt(a), x, y);
+        schrift(8.6, "bold"); farbe(SCHWARZ); doc.text(t, x + w * links, y);
+        y += 4.6 * t.length; doc.setDrawColor(...LINIE); doc.setLineWidth(0.2); doc.line(x, y - 3.2, x + w, y - 3.2);
+      });
+    };
+    const absatz = (t, gr = 8.8, c = SCHWARZ, st = "normal", tTitel = "") => { schrift(gr, st); farbe(c); const z = doc.splitTextToSize(txt(t), BREITE); platz(z.length * gr * 0.45 + 1, tTitel); doc.text(z, RAND, y); y += z.length * gr * 0.45 + 1.2; };
+    const abschnitt = (t, tTitel) => { platz(12, tTitel); y += 2; etikett(t, RAND, y); y += 5; };
+
+    /* Seite 1: Überblick */
+    y = kopf("Montageunterlage");
+    if (logo) { const h = 11, w = Math.min(50, logo.w / logo.h * h); doc.addImage(logo.url, "JPEG", A4.w - RAND - w, 9.5, w, h, undefined, "FAST"); }
+    schrift(10, "normal"); farbe(GRAU);
+    doc.text(txt(`${o.kunde}${o.ort ? ", " + o.ort : ""}  ·  Stand ${new Date().toLocaleDateString("de-DE")}  ·  Ausstattung ${neu.stufe || ""}`), RAND, y); y += 5;
+    const hb = passe(b.ecke, RAND, y, BREITE, 92); y += hb + 3;
+    etikett("3D mit Leitungen · Kaltwasser blau, Warmwasser rot, Abwasser grau", RAND, y); y += 6;
+    const lw = 92, rx = RAND + lw + 8, rw = BREITE - lw - 8, y0 = y;
+    etikett("Grundriss mit Maßen", RAND, y); passe(b.plan, RAND, y + 3, lw, 110);
+    y = y0; etikett("Raum", rx, y); y += 5;
+    tabelle([["Bodenfläche", Number(neu.flaeche).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " m²"], ["Raumhöhe", Number(neu.hoehe).toLocaleString("de-DE", { minimumFractionDigits: 2 }) + " m"], ...neu.waende], rx, rw, "Montageunterlage");
+    y += 2; etikett("Öffnungen", rx, y); y += 5;
+    schrift(8.4, "normal"); farbe(SCHWARZ);
+    [...neu.tueren, neu.fenster].filter(Boolean).forEach(t => { const z = doc.splitTextToSize(txt(t), rw); doc.text(z, rx, y); y += z.length * 3.9 + 1; });
+    if (neu.strang) { y += 2; etikett("Fallstrang", rx, y); y += 5; schrift(8.4, "bold"); farbe(SCHWARZ); doc.text(doc.splitTextToSize(txt(neu.strang), rw), rx, y); y += 6; }
+    fuss();
+
+    /* Seite 2: Leitungen, Hinweise, Notizen, Material */
+    doc.addPage(); y = kopf("Installation & Material");
+    abschnitt("Leitungen (Richtwerte ohne Formteile und Verschnitt)", "Installation & Material");
+    if (neu.leitungen.length) tabelle(neu.leitungen, RAND, 110, "Installation & Material", 0.6); else absatz("Keine Entnahmestellen im Plan.");
+    if (neu.gefaelle) absatz("Gefälle: " + neu.gefaelle + ". Abwasser mit 2 % Gefälle zum Strang, Trinkwasser waagerecht in 30 / 36 cm Höhe in der Vorwand.", 8.4, GRAU);
+    if (neu.hinweise.length) { abschnitt("Achtung", "Installation & Material"); neu.hinweise.forEach(h => absatz("! " + h, 8.8, ROT, "bold")); }
+    const N = neu.notizen || {}, nz = [["Boden", N.boden], ["Fliese", N.fliese], ["Strang / Anschluss", N.strang], ["Notiz", N.text]].filter(([, v]) => v && String(v).trim());
+    if (nz.length) { abschnitt("Notizen aus der Planung", "Installation & Material"); tabelle(nz, RAND, BREITE, "Installation & Material", 0.25); }
+    abschnitt("Material", "Installation & Material");
+    if (neu.material.length) {
+      platz(8); schrift(7.2, "bold"); farbe(GRAU);
+      doc.text("MENGE", RAND, y); doc.text("ARTIKEL-NR.", RAND + 14, y); doc.text("BEZEICHNUNG", RAND + 48, y); y += 4.5;
+      neu.material.forEach(m => {
+        const z = doc.splitTextToSize(txt(`${m.hersteller ? m.hersteller + " " : ""}${m.bezeichnung}`), BREITE - 48); platz(z.length * 4 + 2, "Installation & Material");
+        schrift(8.6, "bold"); farbe(SCHWARZ); doc.text(`${m.menge}×`, RAND, y); doc.text(txt(m.artikelnummer || "–"), RAND + 14, y);
+        schrift(8.6, "normal"); doc.text(z, RAND + 48, y); y += z.length * 4 + 1.4;
+        doc.setDrawColor(...LINIE); doc.setLineWidth(0.2); doc.line(RAND, y - 2.8, A4.w - RAND, y - 2.8);
+      });
+    } else absatz("Keine Produkte für diese Ausstattungsstufe hinterlegt.", 8.6, GRAU);
+    const vw = neu.objekte.filter(x => x.typ === "vorwand");
+    if (vw.length) { abschnitt("Vorwand (Geberit GIS)", "Installation & Material"); vw.forEach(x => absatz(x.text + (x.hoehen[0] ? ", " + x.hoehen.map(h => h.join(" ")).join(", ") : ""))); }
+
+    /* Maßskizzen je Objekt */
+    neueSeite("Maßskizzen");
+    const objs = neu.objekte.filter(x => x.typ !== "vorwand");
+    objs.forEach(ob => {
+      const bildH = ob._bild ? Math.min(60, 66 * ob._bild.h / ob._bild.w) : 0;
+      const hoch = Math.max(bildH, 10 + ob.hoehen.length * 4.6 + ob.produkte.length * 9) + 10;
+      platz(hoch, "Maßskizzen");
+      schrift(11, "bold"); farbe(SCHWARZ); doc.text(txt(ob.name).toUpperCase(), RAND, y);
+      schrift(8.4, "normal"); farbe(GRAU); doc.text(txt(`${ob.groesse}${ob.achse ? "  ·  Achse von links / rechts: " + ob.achse : ""}`), A4.w - RAND, y, { align: "right" });
+      y += 3; const ys = y;
+      if (ob._bild) passe(ob._bild, RAND, y, 66, 60);
+      y = ys + 3; const tx = RAND + 76, tw = BREITE - 76;
+      if (ob.hoehen.length) { etikett("Höhen über OKFF", tx, y); y += 5; tabelle(ob.hoehen, tx, tw, "Maßskizzen", 0.62); }
+      if (ob.produkte.length) { y += 1; etikett("Produkt", tx, y); y += 4.6; ob.produkte.forEach(pr => { schrift(8.2, "normal"); farbe(SCHWARZ); const z = doc.splitTextToSize(txt(`${pr.artikelnummer ? pr.artikelnummer + " · " : ""}${pr.bezeichnung}`), tw); doc.text(z, tx, y); y += z.length * 3.7 + 1; }); }
+      y = Math.max(y, ys + bildH) + 6;
+      doc.setDrawColor(...LINIE); doc.setLineWidth(0.25); doc.line(RAND, y - 3, A4.w - RAND, y - 3);
+    });
+    if (neu.barriere) {
+      abschnitt(neu.barriere.titel, "Maßskizzen");
+      neu.barriere.fehlt.forEach(t => absatz("! " + t, 8.6, ROT, "bold", "Maßskizzen"));
+      neu.barriere.ok.forEach(t => absatz("OK  " + t, 8.6, SCHWARZ, "normal", "Maßskizzen"));
+    }
+
+    /* Bestand / Rückbau */
+    if (ist) {
+      neueSeite("Bestand · Rückbau");
+      const h1 = passe(b.istEcke, RAND, y, BREITE, 85); y += h1 + 4;
+      const y1 = y; passe(b.istPlan, RAND, y, 92, 100);
+      y = y1; etikett("Heute im Bad (Rückbau)", RAND + 100, y); y += 5;
+      ist.objekte.forEach(ob => { schrift(8.6, "normal"); farbe(SCHWARZ); const z = doc.splitTextToSize("– " + txt(ob.text), BREITE - 100); doc.text(z, RAND + 100, y); y += z.length * 4 + 0.8; });
+    }
+
+    /* Herstellerunterlagen: Übersicht, danach Bilder und PDFs */
+    const prods = []; neu.material.forEach(m => { if (!prods.find(x => x.id === m.id)) prods.push(m); });
+    neueSeite("Herstellerunterlagen");
+    const anhaengePdfs = [];
+    for (const pr of prods) {
+      platz(12, "Herstellerunterlagen");
+      schrift(9, "bold"); farbe(SCHWARZ); doc.text(doc.splitTextToSize(txt(`${pr.artikelnummer ? pr.artikelnummer + " · " : ""}${pr.bezeichnung}`), BREITE), RAND, y); y += 4.4;
+      schrift(8.2, "normal");
+      if (pr.datenblatt_pfad) {
+        if (/\.pdf$/i.test(pr.datenblatt_pfad)) { farbe(GRAU); doc.text("Datenblatt / Maßzeichnung: im Anhang dieses Dokuments", RAND, y); anhaengePdfs.push(pr); }
+        else { farbe(GRAU); doc.text("Maßzeichnung: folgende Seite", RAND, y); pr._bildDatei = true; }
+      } else if (pr.datenblatt_url) { farbe([30, 80, 170]); doc.textWithLink(txt("Datenblatt öffnen: " + pr.datenblatt_url).slice(0, 110), RAND, y, { url: pr.datenblatt_url }); }
+      else if (pr.seite) { farbe([30, 80, 170]); doc.textWithLink(txt("Produktseite: " + pr.seite).slice(0, 110), RAND, y, { url: pr.seite }); }
+      else { farbe(GRAU); doc.text("Keine Herstellerzeichnung hinterlegt (Einstellungen → Produkte).", RAND, y); }
+      y += 6;
+    }
+    if (!prods.length) absatz("Keine Produkte im Plan.", 8.6, GRAU);
+    for (const pr of prods.filter(x => x._bildDatei)) {
+      const daten = await o.holeDatei(pr.datenblatt_pfad);
+      const bi = daten ? await bildInfo(daten) : null;
+      if (!bi) continue;
+      neueSeite("Maßzeichnung Hersteller");
+      schrift(9, "bold"); farbe(SCHWARZ); doc.text(doc.splitTextToSize(txt(`${pr.artikelnummer ? pr.artikelnummer + " · " : ""}${pr.bezeichnung}`), BREITE), RAND, y); y += 6;
+      passe(bi, RAND, y, BREITE, A4.h - y - 18);
+    }
+    fuss();
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) { doc.setPage(i); schrift(7, "normal"); farbe(GRAU); doc.text(`${i} / ${n}`, A4.w - RAND, A4.h - 6.8, { align: "right" }); }
+
+    // PDFs der Hersteller hinten anhängen
+    let bytes = doc.output("arraybuffer");
+    if (anhaengePdfs.length) {
+      try {
+        await ladeLib(PDFLIB_URL, () => window.PDFLib);
+        const ziel = await PDFLib.PDFDocument.load(bytes);
+        for (const pr of anhaengePdfs) {
+          const roh = await o.holeDatei(pr.datenblatt_pfad, true);
+          if (!roh) continue;
+          try { const q = await PDFLib.PDFDocument.load(roh, { ignoreEncryption: true }); const seiten = await ziel.copyPages(q, q.getPageIndices()); seiten.forEach(s => ziel.addPage(s)); } catch (_) { /* defektes PDF überspringen */ }
+        }
+        bytes = await ziel.save();
+      } catch (e) { console.warn("Anhänge nicht eingebunden", e); }
+    }
+    return new Blob([bytes], { type: "application/pdf" });
+  }
+  function dateiname(art, kunde) { return `${art}_${String(kunde || "Kunde").replace(/[^\wäöüÄÖÜß-]+/g, "_")}.pdf`; }
+  function speichereBlob(blob, name) {
+    const u = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000);
+  }
+
   window.KundenPDF = {
     async speichere(o) {
       const doc = await erstelle(o);
@@ -198,5 +373,13 @@
       return name;
     },
     erstelle,
+    async monteur(o) { const blob = await erstelleMonteur(o); return { blob, name: dateiname("Montage", o.kunde) }; },
+    speichereBlob,
+    async teile(blob, name, titel) {
+      const datei = new File([blob], name, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [datei] })) { await navigator.share({ files: [datei], title: titel || name }); return "geteilt"; }
+      speichereBlob(blob, name); return "gespeichert";
+    },
+    drucke(blob) { const u = URL.createObjectURL(blob); const w = window.open(u, "_blank"); if (!w) speichereBlob(blob, "Druck.pdf"); setTimeout(() => URL.revokeObjectURL(u), 120000); },
   };
 })();
