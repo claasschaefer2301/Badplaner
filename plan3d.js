@@ -803,12 +803,17 @@ function baueSzene(plan, ansicht) {
       box(dunkel, T, -0.05, th, d / 2 - 0.05, 0.05, th + 0.002, d / 2 + 0.05);
       const abt = o.opt.abtrennung || "glas";
       if (abt === "glas") {
-        // Glaswand (Walk-in) an der vorderen Kante
-        const gl = Math.min(o.w - 0.35, 1.0);
+        // Glaswand an der vorderen Kante: Walk-in (bis 1 m) oder über die ganze Länge
+        const voll = o.opt.glas === "voll";
+        const gl = voll ? o.w : Math.min(o.w - 0.35, 1.0);
         const g0 = T(hw - gl, th, d), g1 = T(hw, th, d), g2 = T(hw, 2.0, d), g3 = T(hw - gl, 2.0, d);
         glas.quad(g0, g1, g2, g3, T.dir(0, 0, 1));
         rohr(chrom, T(hw - gl, 2.0, d), T(hw, 2.0, d), 0.007);
-        rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
+        if (voll) {
+          // Profile an beiden Enden, Stabilisierungsstange zur Wand an der Seite mit Wand
+          rohr(chrom, T(-hw + 0.005, th, d), T(-hw + 0.005, 2.0, d), 0.006);
+          rohr(chrom, T(hw - 0.005, th, d), T(hw - 0.005, 2.0, d), 0.006);
+        } else rohr(chrom, T(hw - gl + 0.01, 2.0, d), T(hw - gl + 0.01, 2.0, 0.0), 0.007);
       } else if (abt === "vorhang") {
         // Vorhangstange an allen offenen Seiten, Vorhang zur Wandseite hin zusammengeschoben
         const anWand = (x, z) => {
@@ -1347,6 +1352,11 @@ function svgPlan() {
     s += `<polygon points="${e.map(p => p.join(",")).join(" ")}" fill="${fill}" stroke="${sel ? "#2f3f73" : "#7d8bb0"}" stroke-width="${sel ? 0.03 : sw}"/>`;
     if (o.typ === "wc") s += `<ellipse cx="${o.x + f[0] * 0.06}" cy="${o.y + f[1] * 0.06}" rx="${Math.abs(f[0]) > 0.5 ? 0.2 : 0.15}" ry="${Math.abs(f[0]) > 0.5 ? 0.15 : 0.2}" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
     if (o.typ === "dusche") s += `<circle cx="${o.x}" cy="${o.y}" r="0.05" fill="none" stroke="#7d8bb0" stroke-width="${sw}"/>`;
+    if (o.typ === "dusche" && (o.opt.abtrennung || "glas") === "glas") {
+      const T = objektT(o), hw = o.w / 2, gl = o.opt.glas === "voll" ? o.w : Math.min(o.w - 0.35, 1.0);
+      const p = T(hw - gl, 0, o.d), q = T(hw, 0, o.d);
+      s += `<line x1="${r2(p[0])}" y1="${r2(p[2])}" x2="${r2(q[0])}" y2="${r2(q[2])}" stroke="#5aa9dc" stroke-width="${sw * 2.4}" pointer-events="none"/>`;
+    }
     if (o.typ === "dusche" && o.opt.abtrennung === "vorhang") {
       const T = objektT(o), hw = o.w / 2, poly2 = polygon(plan.raum);
       const wand = (x, z) => { const p = T(x, 0, z); return !innen(poly2, p[0], p[2]) || plan.objekte.some(v => WANDARTIG[v.typ] && innen(ecken(v), p[0], p[2])); };
@@ -1692,7 +1702,7 @@ function legendeKunde() {
 }
 function beschreibeObjekt(o) {
       const t = TYPEN[o.typ].name, gr = `${fmtCm(o.w)} × ${fmtCm(o.d)}`;
-      if (o.typ === "dusche") return `${t} ${gr}${o.opt.bodengleich !== false ? ", bodengleich" : ""}${o.opt.abtrennung === "vorhang" ? ", mit Duschvorhang" : o.opt.abtrennung === "keine" ? "" : ", mit Glaswand"}`;
+      if (o.typ === "dusche") return `${t} ${gr}${o.opt.bodengleich !== false ? ", bodengleich" : ""}${o.opt.abtrennung === "vorhang" ? ", mit Duschvorhang" : o.opt.abtrennung === "keine" ? "" : o.opt.glas === "voll" ? ", mit Glaswand über die ganze Länge" : ", mit Glaswand (Walk-in)"}`;
       if (o.typ === "waschtisch") return `${t} ${fmtCm(o.w)}${o.opt.unterschrank === false ? ", unterfahrbar" : ", mit Unterschrank"}${o.opt.spiegel !== false ? ", mit Spiegel" : ""}`;
       if (o.typ === "heizkoerper") return o.opt.art === "platte" ? `Heizkörper ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `Badheizkörper ${fmtCm(o.w)}`;
       if (o.typ === "vorwand") return `Vorwand ${o.opt.hoch === "raum" ? "raumhoch" : "halbhoch mit Ablage"}, ${fmtCm(o.w)} lang`;
@@ -1837,7 +1847,7 @@ function panel() {
   if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
   if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>`;
   if (o.typ === "heizkoerper") opt = `<label class="feld" for="p3oart" style="flex:1 1 160px">Bauart<select id="p3oart"><option value="bad" ${o.opt.art !== "platte" ? "selected" : ""}>Badheizkörper (Handtuch)</option><option value="platte" ${o.opt.art === "platte" ? "selected" : ""}>Flach-/Kompaktheizkörper</option></select></label>`;
-  if (o.typ === "dusche") opt = `<label class="feld" for="p3oab" style="flex:1 1 140px">Abtrennung<select id="p3oab">${[["glas", "Glaswand"], ["vorhang", "Duschvorhang"], ["keine", "keine"]].map(([k, t]) => `<option value="${k}" ${(o.opt.abtrennung || "glas") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label><label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
+  if (o.typ === "dusche") opt = `<label class="feld" for="p3oab" style="flex:1 1 140px">Abtrennung<select id="p3oab">${[["glas", "Glaswand"], ["vorhang", "Duschvorhang"], ["keine", "keine"]].map(([k, t]) => `<option value="${k}" ${(o.opt.abtrennung || "glas") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>${(o.opt.abtrennung || "glas") === "glas" ? `<label class="feld" for="p3ogl" style="flex:1 1 140px">Glaswand<select id="p3ogl"><option value="walkin" ${o.opt.glas !== "voll" ? "selected" : ""}>Walk-in (bis 1 m)</option><option value="voll" ${o.opt.glas === "voll" ? "selected" : ""}>Über die ganze Länge</option></select></label>` : ""}<label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
   if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
   return `<div class="stapel" style="gap:10px;border-top:1px solid var(--linie);padding-top:12px">
     <div class="zeile" style="justify-content:space-between"><h3>${esc(t.name)}</h3>
@@ -1904,6 +1914,7 @@ function bindePanel() {
   if ($("p3oh")) $("p3oh").onchange = e => { o.opt.hoch = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3oart")) $("p3oart").onchange = e => { o.opt.art = e.target.value; if (e.target.value === "platte" && !o.mass?.h) { o.mass = { ...(o.mass || {}), h: 60, uk: 15 }; } setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   if ($("p3oab")) $("p3oab").onchange = e => { o.opt.abtrennung = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3ogl")) $("p3ogl").onchange = e => { o.opt.glas = e.target.value; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3obg")) $("p3obg").onchange = e => { o.opt.bodengleich = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3ous")) $("p3ous").onchange = e => { o.opt.unterschrank = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3osp")) $("p3osp").onchange = e => { o.opt.spiegel = e.target.checked; aktualisiere({ nur2d: true, panel: true }); };
@@ -2025,7 +2036,7 @@ function kiPlan(daten) {
     switch (o.typ) {
       case "wc": return `wall-hung toilet mounted on the pre-wall, seat height ${cm(mass(o, "ok"))} cm`;
       case "waschtisch": return `wall-hung washbasin ${cm(o.w)} cm wide${o.opt.unterschrank === false ? ", WITHOUT vanity unit (free space underneath)" : " with vanity unit"}${o.opt.spiegel !== false ? ", mirror above it on the wall" : ""}`;
-      case "dusche": return `${o.opt.bodengleich !== false ? "floor-level walk-in shower (tiled floor, linear/point drain)" : "shower with flat shower tray"} ${g}, ${o.opt.abtrennung === "vorhang" ? "with a shower CURTAIN on a rod (no glass)" : o.opt.abtrennung === "keine" ? "without any screen" : "with a frameless clear glass panel"}`;
+      case "dusche": return `${o.opt.bodengleich !== false ? "floor-level walk-in shower (tiled floor, linear/point drain)" : "shower with flat shower tray"} ${g}, ${o.opt.abtrennung === "vorhang" ? "with a shower CURTAIN on a rod (no glass)" : o.opt.abtrennung === "keine" ? "without any screen" : o.opt.glas === "voll" ? "with a frameless clear glass wall along the ENTIRE open long side of the shower" : "with a frameless clear glass walk-in panel (about 1 m)"}`;
       case "wanne": return `built-in bathtub ${g}`;
       case "vorwand": {
         // Wandlänge, an der die Vorwand steht, und was davor montiert ist
