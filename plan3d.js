@@ -2067,6 +2067,17 @@ function kiPlan(daten) {
       if (von >= f1 && von - f1 < 0.6) return `just RIGHT of the window when facing wall ${WAND(w.i)}`;
       return "";
     }).filter(Boolean);
+    // Mittig auf dem Wandabschnitt dieses Raums (Trennwand begrenzt die Wand)?
+    let s0 = 0, s1 = w.len, grenze = "";
+    pl.objekte.filter(t => t.typ === "innenwand").forEach(t => {
+      const { u: tu } = achsen(t);
+      [[t.x - tu[0] * t.w / 2, t.y - tu[1] * t.w / 2], [t.x + tu[0] * t.w / 2, t.y + tu[1] * t.w / 2]].forEach(e => {
+        const dn = Math.abs((e[0] - w.a[0]) * w.n[0] + (e[1] - w.a[1]) * w.n[1]), ue = (e[0] - w.a[0]) * w.dir[0] + (e[1] - w.a[1]) * w.dir[1];
+        if (dn < 0.15 && ue > 0.1 && ue < w.len - 0.1) { if (ue <= von + 0.01) { s0 = Math.max(s0, ue); grenze = "partition"; } else if (ue >= bis - 0.01) { s1 = Math.min(s1, ue); grenze = "partition"; } }
+      });
+    });
+    const mitte = Math.abs((von + bis) / 2 - (s0 + s1) / 2) < 0.12 && (s1 - s0) > o.w + 0.3;
+    if (mitte) bezug.unshift(`CENTRED on ${grenze ? `this room's section of wall ${WAND(w.i)} (${m2(s1 - s0)} m between the corner and the partition)` : `wall ${WAND(w.i)}`} — equal free wall space left and right of it`);
     return `against ${wandTxt(w)}${x.vor ? " (in front of the pre-wall)" : ""}, ${ecke}${bezug.length ? ", " + bezug.join(", ") : ""}${raum ? ", in the " + raum : ""}`;
   };
   const besch = o => {
@@ -2134,6 +2145,7 @@ function kiPlan(daten) {
   if (du.length && du.every(o => o.opt.bodengleich !== false)) verbot.push("a raised shower tray or step (the shower floor is level with the bathroom floor)");
   if (neu.objekte.filter(o => o.typ === "waschtisch").every(o => o.opt.unterschrank === false)) verbot.push("a cabinet under the washbasin");
   verbot.push("a bidet, a second toilet or a second washbasin unless listed above");
+  { const wt = neu.objekte.filter(o => o.typ === "waschtisch"); verbot.push(wt.length ? "any mirror, cabinet or lamp left over from the old bathroom — the ONLY mirror is the one directly above the new washbasin" : "any mirror"); }
   if (neu.objekte.some(o => o.typ === "vorwand")) verbot.push("a painted or plastered pre-wall — pre-walls are always tiled");
   if (neu.objekte.some(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2)) verbot.push("an arched, rounded or curved passage — the opening in the partition is strictly rectangular with a straight horizontal lintel");
   // Nebenraum hinter dem Durchgang: Größe verbindlich machen (geht auch in den Bild-Prompt)
@@ -2146,7 +2158,7 @@ function kiPlan(daten) {
       const ob = neu.objekte.filter(o => o.typ !== "innenwand" && drin(o));
       const dusche = ob.find(o => o.typ === "dusche");
       const fen = alleFenster(r).some(f => { const w = W[f.wand]; if (!w) return false; const m = [w.a[0] + w.dir[0] * (f.pos + f.breite / 2), w.a[1] + w.dir[1] * (f.pos + f.breite / 2)]; return drin({ x: m[0], y: m[1] }); });
-      verbot.push(`a small, narrow, shallow or dark ${name} room seen through the passage — that room is ${m2(breite)} m wide and ${m2(tiefe)} m deep${breite > andere[1] + 0.2 ? ` (clearly LARGER than the ${andere[0]} room, ${m2(andere[1])} m)` : ""}${fen ? ", bright with daylight from its own window" : ""}${dusche ? `; its floor-level shower area is ${cm(dusche.w)} × ${cm(dusche.d)} cm` + (Math.max(dusche.w, dusche.d) > breite - 0.2 ? " and spans the full width of that room" : "") : ""}; the passage is ${cm(t.opt.durchgang)} cm wide and about 2,10 m high, so the view through it goes deep into a spacious room`);
+      verbot.push(`a small, narrow, shallow or dark ${name} room seen through the passage — that room is ${m2(breite)} m wide and ${m2(tiefe)} m deep${breite > andere[1] + 0.2 ? ` (clearly LARGER than the ${andere[0]} room, ${m2(andere[1])} m)` : ""}${fen ? ", bright with daylight from its own window" : ""}${dusche ? `; its floor-level shower area (${cm(dusche.w)} × ${cm(dusche.d)} cm) is ${lageTxt(neu, dusche).replace(/, in the [A-Z]+ room$/, "")}, touching ${W.filter(w => { const e = ecken(dusche); return e.filter(q => Math.abs((q[0] - w.a[0]) * w.n[0] + (q[1] - w.a[1]) * w.n[1]) < 0.08 && (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1] > -0.05 && (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1] < w.len + 0.05).length >= 2; }).map(w => "wall " + WAND(w.i)).join(" and ") || "one wall"} only, and occupies ONLY that part of the room — the rest of that room is open floor, so the curtain and shower tiles must not run along all walls` : ""}; the passage is ${cm(t.opt.durchgang)} cm wide and about 2,10 m high, so the view through it goes deep into a spacious room`);
     });
   });
   const entfallen = [];
