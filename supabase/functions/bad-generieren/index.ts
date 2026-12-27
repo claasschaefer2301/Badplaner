@@ -102,6 +102,8 @@ async function analysiere(key: string, foto: Img, planText: string): Promise<{ a
     "- If a planned object stands at a spot that is visible but currently empty, say where exactly to add it.",
     "- Include wall and floor surface changes as described in the plan, applied only to the visible surfaces.",
     "- Pre-walls: state their exact extent in the image. A pre-wall that runs along an entire wall must appear as one continuous pre-wall.",
+    "- POSITIONS: when a planned object stands somewhere else than the old one (e.g. the plan says 'centred directly below the window' but the old toilet is beside it), write an explicit MOVE edit using visible landmarks: 'Remove the old toilet at <old position>; install the new wall-hung toilet centred directly below the window, in front of the pre-wall'. Never keep an old position just because something stood there before.",
+    "- OPEN PASSAGE: if the passage in the partition is visible, work out which planned objects of the other room can be seen through it from this camera position (look diagonally through the opening towards the far end of that room) and add them as edits, e.g. 'Through the passage on the right, show the bright shower room: tiled shower area with a curtain at the far wall'. Do not leave the other room empty if the plan puts objects there that are in the line of sight.",
     "- Respect the MUST NOT APPEAR list strictly (e.g. a curtain shower gets NO glass at all).",
     "- Never suggest changing the camera, crop or room shape. Windows, doors and walls stay as in the photo.",
     'Answer ONLY as JSON: {"kamera": "<which room, which wall it faces, what is left/right>", "sichtbar": "<one sentence: what part of the room the photo shows>", "aenderungen": ["<edit 1>", "<edit 2>", ...]}',
@@ -261,7 +263,7 @@ Deno.serve(async (req) => {
 
     const { data: zeile, error: insErr } = await admin.from("bad_bilder").insert({
       projekt_id: vorher.projekt_id, art: "nachher", vorher_id, stufe: stufe ?? null,
-      storage_pfad: pfad, produkt_ids, bausteine, wunsch,
+      storage_pfad: pfad, produkt_ids, bausteine, wunsch, ki_analyse: analyse,
     }).select().single();
     if (insErr) return json({ fehler: insErr.message }, 500);
 
