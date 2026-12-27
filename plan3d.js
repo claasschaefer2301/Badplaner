@@ -2042,9 +2042,17 @@ function kiPlan(daten) {
     if (!x) return `free-standing at about x ${m2(o.x)} m / y ${m2(o.y)} m${raum ? ", " + raum : ""}`;
     if (x.innenwand) return `against the PARTITION wall${raum ? ", in the " + raum : ""}`;
     const { w, u } = x, hw = o.w / 2, von = Math.max(0, u - hw), bis = Math.min(w.len, u + hw);
-    const naheA = von < 0.35, naheB = w.len - bis < 0.35;
-    const ecke = naheA ? `in the corner with wall ${WAND((w.i - 1 + W.length) % W.length)}` : naheB ? `in the corner with wall ${WAND((w.i + 1) % W.length)}` : `${m2(von)}–${m2(bis)} m along it`;
-    return `against ${wandTxt(w)}${x.vor ? " (in front of the pre-wall)" : ""}, ${ecke}${raum ? ", in the " + raum : ""}`;
+    const naheA = von < 0.12, naheB = w.len - bis < 0.12;
+    const ecke = `${m2(von)}–${m2(bis)} m from its corner with wall ${WAND((w.i - 1 + W.length) % W.length)}${naheA ? `, i.e. right in that corner` : naheB ? `, right in the corner with wall ${WAND((w.i + 1) % W.length)}` : ""}`;
+    // Bezug zu Fenstern an derselben Wand (wichtig für die Lage im Foto)
+    const bezug = alleFenster(pl.raum).filter(f => f.wand === w.i).map(f => {
+      const f0 = f.pos, f1 = f.pos + f.breite, ueber = Math.max(0, Math.min(bis, f1) - Math.max(von, f0));
+      if (ueber >= Math.min(o.w, f.breite) * 0.5) return Math.abs((von + bis) / 2 - (f0 + f1) / 2) < 0.15 ? "centred directly BELOW the window" : "directly below the window (partly)";
+      if (bis <= f0 && f0 - bis < 0.6) return `just LEFT of the window when facing wall ${WAND(w.i)}`;
+      if (von >= f1 && von - f1 < 0.6) return `just RIGHT of the window when facing wall ${WAND(w.i)}`;
+      return "";
+    }).filter(Boolean);
+    return `against ${wandTxt(w)}${x.vor ? " (in front of the pre-wall)" : ""}, ${ecke}${bezug.length ? ", " + bezug.join(", ") : ""}${raum ? ", in the " + raum : ""}`;
   };
   const besch = o => {
     const g = `${cm(o.w)} × ${cm(o.d)} cm`;
@@ -2097,7 +2105,7 @@ function kiPlan(daten) {
   }
   const text = [
     `FLOOR PLAN (bird's-eye view; "top/bottom/left/right side of the plan" are plan directions, NOT directions in the photo). Bathroom about ${m2(r.laenge)} × ${m2(r.breite)} m, ceiling height ${m2(r.hoehe)} m, ${r.schraege ? "with a sloped ceiling exactly as visible in the photo" : "FLAT ceiling — there is NO sloped ceiling, do not add one"}.`,
-    "WALLS (lettered clockwise; positions are measured from the start of each wall):",
+    "WALLS (lettered clockwise; positions on a wall are measured from its corner with the PREVIOUS letter, e.g. on wall B from the corner A/B):",
     ...wandZeilen,
     ...(trenn.length ? ["ROOMS:", ...trennZeilen(neu)] : []),
     ...(ist ? ["CURRENT STATE (what the photo should show today – use it to find out where the camera stands and which wall it looks at):", ...trennZeilen(ist), ...objZeilen(ist)] : []),
