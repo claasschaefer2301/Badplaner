@@ -613,7 +613,11 @@ function baueSzene(plan, ansicht) {
   const wf = WANDFLIESEN[g.wand] || WANDFLIESEN.weiss, bo = BOEDEN[g.boden] || BOEDEN.eiche;
   const arm = ARMATUREN[g.armatur] || ARMATUREN.chrom, mb = MOEBEL[g.moebel] || MOEBEL.eiche;
   const wandAlpha = inst ? 0.28 : 1;
-  const nurDusche = g.fliesenhoehe === "dusche";
+  const nass = g.fliesenhoehe === "nass";
+  const nurDusche = g.fliesenhoehe === "dusche" || nass;
+  // Fliesenspiegel hinter Waschtisch und WC (Modus "nass"): Breite + 10 cm je Seite, bis 1,20 m
+  const spiegelZonen = nass ? plan.objekte.filter(o => o.typ === "waschtisch" || (o.typ === "wc" && !vorwandHinter(plan, o))).map(o => { const e = ecken(o), rand = 0.1; return { x0: Math.min(...e.map(q => q[0])) - rand, x1: Math.max(...e.map(q => q[0])) + rand, y0: Math.min(...e.map(q => q[1])) - rand, y1: Math.max(...e.map(q => q[1])) + rand, o }; }) : [];
+  const imSpiegel = (x, y) => spiegelZonen.some(z => x > z.x0 && x < z.x1 && y > z.y0 && y < z.y1);
   const fliesH = g.fliesenhoehe === "120" ? 1.20 : 99;
   const duschen = plan.objekte.filter(o => o.typ === "dusche");
   const imDuschbereich = (x, y) => duschen.some(o => { const e = ecken(o), xs = e.map(q => q[0]), ys = e.map(q => q[1]); return x > Math.min(...xs) - 0.06 && x < Math.max(...xs) + 0.06 && y > Math.min(...ys) - 0.06 && y < Math.max(...ys) + 0.06; });
@@ -664,6 +668,7 @@ function baueSzene(plan, ansicht) {
     for (let v = 0.1; v < w.len; v += 0.5) brk.add(r2(v));
     // Kanten der Duschbereiche als Fliesengrenze
     if (nurDusche) duschen.forEach(o => ecken(o).forEach(q => { const u = (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1]; if (u > 0.001 && u < w.len - 0.001) brk.add(u); }));
+    spiegelZonen.forEach(z => [[z.x0, z.y0], [z.x1, z.y1], [z.x0, z.y1], [z.x1, z.y0]].forEach(q => { const u = (q[0] - w.a[0]) * w.dir[0] + (q[1] - w.a[1]) * w.dir[1]; if (u > 0.001 && u < w.len - 0.001) brk.add(u); }));
     const us = [...brk].sort((a, b) => a - b);
     const P = (u, h) => [w.a[0] + w.dir[0] * u, h, w.a[1] + w.dir[1] * u];
     const top = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
@@ -677,7 +682,7 @@ function baueSzene(plan, ansicht) {
         if (v1 <= v0) continue;
         // geteilt in Fliesen- und Putzbereich
         let fH = fliesH;
-        if (nurDusche) { const pm = P(um, 0); fH = imDuschbereich(pm[0] + w.n[0] * 0.05, pm[2] + w.n[1] * 0.05) ? 99 : 0; }
+        if (nurDusche) { const pm = P(um, 0), qx = pm[0] + w.n[0] * 0.05, qy = pm[2] + w.n[1] * 0.05; fH = imDuschbereich(qx, qy) ? 99 : imSpiegel(qx, qy) ? 1.2 : 0; }
         const teile = [[v0, Math.min(v1, fH), wandM], [Math.max(v0, fH), v1, putzM]];
         for (const [a0, a1, mat] of teile) {
           const t0 = Math.min(a1, top(u0)), t1 = Math.min(a1, top(u1));
@@ -1192,7 +1197,7 @@ async function kiAendern(text) {
   kiStand = { text, laeuft: true, fehler: "", ergebnis: null, alt: null, variante: k }; zeigeKi();
   try {
     const p = plan;
-    const katalog = { wand: Object.fromEntries(Object.entries(WANDFLIESEN).map(([a, b]) => [a, b.name])), boden: Object.fromEntries(Object.entries(BOEDEN).map(([a, b]) => [a, b.name])), armatur: Object.fromEntries(Object.entries(ARMATUREN).map(([a, b]) => [a, b.name])), moebel: Object.fromEntries(Object.entries(MOEBEL).map(([a, b]) => [a, b.name])), fliesenhoehe: { raum: "raumhoch", "120": "1,20 m", dusche: "nur Dusche raumhoch + Vorwand" } };
+    const katalog = { wand: Object.fromEntries(Object.entries(WANDFLIESEN).map(([a, b]) => [a, b.name])), boden: Object.fromEntries(Object.entries(BOEDEN).map(([a, b]) => [a, b.name])), armatur: Object.fromEntries(Object.entries(ARMATUREN).map(([a, b]) => [a, b.name])), moebel: Object.fromEntries(Object.entries(MOEBEL).map(([a, b]) => [a, b.name])), fliesenhoehe: { raum: "raumhoch", "120": "1,20 m", dusche: "nur Dusche raumhoch + Vorwand", nass: "Dusche raumhoch + Vorwand + Fliesenspiegel hinter Waschtisch/WC bis 1,20 m" } };
     const { data, error } = await ctx.sb.functions.invoke("bad-plan-ki", { body: { anweisung: text, plan: { objekte: p.objekte, gestaltung: p.gestaltung, barrierefrei: p.barrierefrei ?? false, raum: { tueren: p.raum.tueren } }, raum: kiRaum(p), katalog, variante: k } });
     if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.fehler) m = j.fehler; } catch (_) { } throw new Error(m); }
     if (!data?.ok) throw new Error(data?.fehler || "Keine Antwort erhalten.");
@@ -1219,7 +1224,7 @@ async function kiAendern(text) {
     if (data.gestaltung && typeof data.gestaltung === "object") {
       const g = data.gestaltung, erl = { wand: WANDFLIESEN, boden: BOEDEN, armatur: ARMATUREN, moebel: MOEBEL };
       Object.entries(erl).forEach(([key, kat]) => { if (g[key] && kat[g[key]]) p.gestaltung[key] = g[key]; });
-      if (["raum", "120", "dusche"].includes(String(g.fliesenhoehe))) p.gestaltung.fliesenhoehe = String(g.fliesenhoehe);
+      if (["raum", "120", "dusche", "nass"].includes(String(g.fliesenhoehe))) p.gestaltung.fliesenhoehe = String(g.fliesenhoehe);
     }
     if (data.barrierefrei !== undefined && [false, "B", "R"].includes(data.barrierefrei)) p.barrierefrei = data.barrierefrei;
     if (Array.isArray(data.tueren) && data.tueren.length) {
@@ -1726,7 +1731,7 @@ function beschreibeObjekt(o) {
 function sichtbareObjekte(p) { return p.objekte.filter(o => !WANDARTIG[o.typ] || o.typ === "vorwand" || (o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2)); }
 function gestaltungText(p) {
   const g = p.gestaltung, n = (obj, v) => obj[v]?.name || v || "–";
-  return [["Wandfliese", n(WANDFLIESEN, g.wand)], ["Fliesen", g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : "1,20 m, darüber Putz"], ["Boden", n(BOEDEN, g.boden)], ["Armaturen", n(ARMATUREN, g.armatur)], ["Möbel", n(MOEBEL, g.moebel)]];
+  return [["Wandfliese", n(WANDFLIESEN, g.wand)], ["Fliesen", g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : g.fliesenhoehe === "nass" ? "Dusche raumhoch, Vorwand und Fliesenspiegel an Waschtisch/WC" : "1,20 m, darüber Putz"], ["Boden", n(BOEDEN, g.boden)], ["Armaturen", n(ARMATUREN, g.armatur)], ["Möbel", n(MOEBEL, g.moebel)]];
 }
 /* Daten für die Montageunterlage (globales plan = p) */
 function monteurDaten(p) {
@@ -1812,7 +1817,7 @@ function kundenPanel() {
     <h2>Gestaltung</h2>
     <dl class="summe">
       <dt>Wandfliese</dt><dd>${name(WANDFLIESEN, g.wand)}</dd>
-      <dt>Fliesen</dt><dd>${g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : "1,20 m, darüber Putz"}</dd>
+      <dt>Fliesen</dt><dd>${g.fliesenhoehe === "raum" ? "raumhoch" : g.fliesenhoehe === "dusche" ? "Dusche raumhoch, sonst nur Vorwand" : g.fliesenhoehe === "nass" ? "Dusche raumhoch, Vorwand und Fliesenspiegel an Waschtisch/WC" : "1,20 m, darüber Putz"}</dd>
       <dt>Boden</dt><dd>${name(BOEDEN, g.boden)}</dd>
       <dt>Armaturen</dt><dd>${name(ARMATUREN, g.armatur)}</dd>
       <dt>Möbel</dt><dd>${name(MOEBEL, g.moebel)}</dd>
@@ -1828,7 +1833,7 @@ function kundenPanel() {
   return `
     <h2>Gestaltung</h2>
     <div class="zeile">${opt("p3gw", "Wandfliese", WANDFLIESEN, g.wand)}${opt("p3gb", "Boden", BOEDEN, g.boden)}</div>
-    <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" }, dusche: { name: "Dusche raumhoch, sonst nur Vorwand" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
+    <div class="zeile">${opt("p3gh", "Fliesenhöhe", { raum: { name: "Raumhoch" }, "120": { name: "1,20 m, darüber Putz" }, dusche: { name: "Dusche raumhoch, sonst nur Vorwand" }, nass: { name: "Dusche + Vorwand + Spiegel an Waschtisch/WC" } }, g.fliesenhoehe)}${opt("p3ga", "Armaturen", ARMATUREN, g.armatur)}${opt("p3gm", "Möbel", MOEBEL, g.moebel)}</div>
     ${barrierePanel()}
     ${huelle.aktiv === "ist" ? `<div class="hinweis">Das ist der Ist-Zustand. Den Kostenrahmen siehst du in der Variante „Nachher“.</div>` : `<h2 style="margin-top:6px">Kostenrahmen</h2>
     <div class="stufen" role="group" aria-label="Ausstattung">${stufen.map(s => `<button class="stufe" data-p3stufe="${s}" aria-pressed="${s === plan.stufe}"><b>${esc(ctx.einst[s]?.bezeichnung || s)}</b><span>${esc(ctx.einst[s]?.serie || "")}</span></button>`).join("")}</div>
@@ -2086,7 +2091,8 @@ function kiPlan(daten) {
     }
   };
   const g = neu.gestaltung || {};
-  const fl = g.fliesenhoehe === "dusche" ? "Tiles floor-to-ceiling ONLY inside the shower area and on the pre-wall(s). ALL other wall surfaces are smooth painted plaster in off-white — no tiles there." : g.fliesenhoehe === "120" ? "Wall tiles up to 1.20 m height on all walls, smooth painted off-white plaster above." : "Wall tiles floor-to-ceiling on all walls.";
+  const vwTxt = "Every pre-wall is FULLY TILED with these wall tiles: its front face, its sides and its top shelf (half-height pre-walls: tiles up to the shelf at 1,14 m, painted wall above)";
+  const fl = g.fliesenhoehe === "dusche" ? `Tiles floor-to-ceiling ONLY inside the shower area. ${vwTxt}. ALL other wall surfaces are smooth painted plaster in off-white — no tiles there.` : g.fliesenhoehe === "nass" ? `Tiles floor-to-ceiling inside the shower area. ${vwTxt}. Behind the washbasin (and behind a toilet without pre-wall) a tiled splash-back panel about 20 cm wider than the object, from the floor up to 1,20 m. ALL other wall surfaces are smooth painted plaster in off-white.` : g.fliesenhoehe === "120" ? "Wall tiles up to 1.20 m height on all walls, smooth painted off-white plaster above." : "Wall tiles floor-to-ceiling on all walls.";
   // Wände mit Türen und Fenstern
   const wandZeilen = W.map(w => {
     const teile = [];
@@ -2128,6 +2134,7 @@ function kiPlan(daten) {
   if (du.length && du.every(o => o.opt.bodengleich !== false)) verbot.push("a raised shower tray or step (the shower floor is level with the bathroom floor)");
   if (neu.objekte.filter(o => o.typ === "waschtisch").every(o => o.opt.unterschrank === false)) verbot.push("a cabinet under the washbasin");
   verbot.push("a bidet, a second toilet or a second washbasin unless listed above");
+  if (neu.objekte.some(o => o.typ === "vorwand")) verbot.push("a painted or plastered pre-wall — pre-walls are always tiled");
   if (neu.objekte.some(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2)) verbot.push("an arched, rounded or curved passage — the opening in the partition is strictly rectangular with a straight horizontal lintel");
   // Nebenraum hinter dem Durchgang: Größe verbindlich machen (geht auch in den Bild-Prompt)
   neu.objekte.filter(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2).forEach(t => {
