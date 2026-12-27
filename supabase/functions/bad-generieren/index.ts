@@ -91,19 +91,20 @@ async function callGemini(key: string, prompt: string, images: Img[], aspect: st
 }
 
 // Schritt 1 (nur Text, günstig): welche Plan-Objekte liegen im Bildausschnitt, und was genau ist an welcher Bildstelle zu ändern?
-const TEXT_MODELLE = (Deno.env.get("GEMINI_TEXT_MODEL") ?? "gemini-flash-latest,gemini-2.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
-async function analysiere(key: string, foto: Img, planText: string): Promise<{ aenderungen: string[]; sichtbar: string } | null> {
+const TEXT_MODELLE = (Deno.env.get("GEMINI_TEXT_MODEL") ?? "gemini-pro-latest,gemini-2.5-pro,gemini-flash-latest,gemini-2.5-flash").split(",").map((m) => m.trim()).filter(Boolean);
+async function analysiere(key: string, foto: Img, planText: string): Promise<{ aenderungen: string[]; sichtbar: string; kamera: string } | null> {
   const frage = [
-    "You help a bathroom planner. Image 1 is a photo of the CURRENT bathroom. Below is the PLAN of the renovated bathroom (directions as seen from the door).",
-    "Task: work out which part of the room the photo shows (which walls/corners, from where), then list the concrete EDITS that turn exactly this photo into the planned bathroom.",
-    "Rules for the edits:",
-    "- Only mention things inside the photo's field of view. Planned objects outside the frame are simply not shown — say nothing about them.",
-    "- Each edit names the image position (left/centre/right, foreground/background, wall) and what is there now, e.g. 'Replace the blue glass washbasin and the cabinet in the centre of the image with ...', 'Remove the old shower enclosure in the left foreground; the floor and wall there become ...'.",
+    "You help a bathroom planner. Image 1 is a photo of the CURRENT bathroom. Below is the FLOOR PLAN in bird's-eye view with lettered walls, the CURRENT objects and the PLANNED objects.",
+    "STEP 1 – locate the camera: compare the objects visible in the photo (toilet, basin, bathtub, radiator, window, door, partition) with the CURRENT STATE list. Decide which room the camera is in, which lettered wall it looks at, and which walls appear on the left and right of the image. The plan's top/left/right are NOT the photo's directions.",
+    "STEP 2 – translate the PLANNED STATE into the photo: for every planned object decide whether it lies inside the camera's field of view (same room and in front of the camera, or glimpsed through an open passage). Objects behind the camera, in the other room or outside the frame are NOT shown.",
+    "STEP 3 – list the concrete EDITS that turn exactly this photo into the planned bathroom:",
+    "- Each edit names the image position (left/centre/right, foreground/background, which wall in the image) and what is there now, e.g. 'Replace the old toilet in the centre background with a wall-hung toilet in front of a half-height tiled pre-wall', 'Remove the bathtub in the right foreground; floor and wall there become ...'.",
     "- If a planned object stands at a spot that is visible but currently empty, say where exactly to add it.",
     "- Include wall and floor surface changes as described in the plan, applied only to the visible surfaces.",
-    "- Pre-walls: state their exact extent in the image (from where to where, e.g. 'along the whole left wall from the window corner to the image edge'). A pre-wall that runs along an entire wall must appear as one continuous pre-wall, not as separate boxes behind single objects.",
-    "- Never suggest changing the camera, crop or room shape.",
-    'Answer ONLY as JSON: {"sichtbar": "<one sentence: what part of the room the photo shows>", "aenderungen": ["<edit 1>", "<edit 2>", ...]}',
+    "- Pre-walls: state their exact extent in the image. A pre-wall that runs along an entire wall must appear as one continuous pre-wall.",
+    "- Respect the MUST NOT APPEAR list strictly (e.g. a curtain shower gets NO glass at all).",
+    "- Never suggest changing the camera, crop or room shape. Windows, doors and walls stay as in the photo.",
+    'Answer ONLY as JSON: {"kamera": "<which room, which wall it faces, what is left/right>", "sichtbar": "<one sentence: what part of the room the photo shows>", "aenderungen": ["<edit 1>", "<edit 2>", ...]}',
     "PLAN:",
     planText,
   ].join("\n");
@@ -121,7 +122,7 @@ async function analysiere(key: string, foto: Img, planText: string): Promise<{ a
       const b = await r.json();
       const txt = b?.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
       const j = JSON.parse(txt.replace(/^```json|```$/g, "").trim());
-      if (Array.isArray(j.aenderungen) && j.aenderungen.length) return { aenderungen: j.aenderungen.map(String).slice(0, 14), sichtbar: String(j.sichtbar ?? "") };
+      if (Array.isArray(j.aenderungen) && j.aenderungen.length) return { aenderungen: j.aenderungen.map(String).slice(0, 14), sichtbar: String(j.sichtbar ?? ""), kamera: String(j.kamera ?? "") };
     } catch (_) { /* nächstes Modell */ }
   }
   return null;
@@ -187,8 +188,19 @@ Deno.serve(async (req) => {
       ? await admin.from("bad_produkte").select("*").in("id", produkt_ids)
       : { data: [] as any[] };
 
+    // Produkte, die dem Plan widersprechen, nicht als Vorlage mitschicken (z. B. Glasabtrennung bei Vorhang, Wanne ohne Wanne)
+    const pt = mitPlan ? plan_text : "";
+    const passt = (p: any) => {
+      if (!mitPlan) return true;
+      const k = p.kategorie;
+      if ((k === "badewanne" || k === "wannenarmatur") && /- any bathtub/.test(pt)) return false;
+      if (k === "duschabtrennung" && /glass shower screen/.test(pt)) return false;
+      if (k === "duschwanne" && /raised shower tray/.test(pt)) return false;
+      if (k === "badmoebel" && /cabinet under the washbasin/.test(pt)) return false;
+      return true;
+    };
     const zeilen: string[] = [];
-    for (const p of produkte ?? []) {
+    for (const p of (produkte ?? []).filter(passt)) {
       let ref = "";
       if (p.bild_pfad && images.length < 8) {
         const { data: pb } = await admin.storage.from("bad-produktbilder").download(p.bild_pfad);
@@ -210,6 +222,7 @@ Deno.serve(async (req) => {
     });
 
     const analyse = mitPlan ? await analysiere(key, images[0], plan_text) : null;
+    const verbote = mitPlan && plan_text.includes("MUST NOT APPEAR:") ? plan_text.split("MUST NOT APPEAR:")[1].split("\n").map((z: string) => z.trim()).filter((z: string) => z.startsWith("- ")) : [];
 
     const prompt = [
       "You are a photorealistic bathroom renovation visualizer for a German plumbing company.",
@@ -219,9 +232,11 @@ Deno.serve(async (req) => {
       "REMOVE everything personal or decorative from the old photo: curtains and blinds at the window, plants, decoration, rugs and bath mats, towels, cosmetics, bottles, shelves with items, laundry. Windows get a clean, bare look (white frame, no curtain).",
       ...(analyse ? [
         `The photo shows: ${analyse.sichtbar}`,
+        ...(analyse.kamera ? [`Camera position (keep it): ${analyse.kamera}`] : []),
         "Make EXACTLY these edits at the stated image positions and nothing else (everything else in the frame stays where it is, only renovated):",
         ...analyse.aenderungen.map((a) => `- ${a}`),
         "Do not add any object that is not mentioned in these edits, even if it is listed in the products below.",
+        ...(verbote.length ? ["MUST NOT APPEAR anywhere in the image:", ...verbote] : []),
       ] : mitPlan ? [
         "Within the visible part of image #1, follow this planning for the objects; planned objects outside the frame are simply not shown. The camera and the room geometry always stay exactly as in image #1.",
         "PLAN DETAILS:",

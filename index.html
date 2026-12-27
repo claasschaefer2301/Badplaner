@@ -36,7 +36,7 @@
 <footer class="fuss">Die Bilder sind KI-Visualisierungen zur Orientierung, keine maßstäbliche Planung. Preise ohne Gewähr.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="plan3d.js?v=28"></script>
+<script src="plan3d.js?v=29"></script>
 <script src="kunde-pdf.js?v=2"></script>
 <script>
 const SUPABASE_URL = "https://udkvxnzccoyoaizaqqwk.supabase.co";
@@ -541,7 +541,7 @@ function zeigeVergleich(nachId){
       <input type="range" min="0" max="100" value="50" aria-label="Vorher/Nachher verschieben" id="regler">
     </div>
     ${n.wunsch?`<p class="leise" style="margin:6px 0 0">Wunsch: ${esc(n.wunsch)}</p>`:""}
-    ${S.analyse?.[n.id]?`<details style="margin-top:6px"><summary class="leise">So hat Gemini das Foto verstanden</summary><p class="leise" style="margin:4px 0">${esc(S.analyse[n.id].sichtbar)}</p><ul class="leise" style="margin:0;padding-left:18px">${S.analyse[n.id].aenderungen.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></details>`:""}`;
+    ${S.analyse?.[n.id]?`<details style="margin-top:6px"><summary class="leise">So hat Gemini das Foto verstanden</summary>${S.analyse[n.id].kamera?`<p class="leise" style="margin:4px 0"><b>Standpunkt:</b> ${esc(S.analyse[n.id].kamera)}</p>`:""}<p class="leise" style="margin:4px 0">${esc(S.analyse[n.id].sichtbar)}</p><ul class="leise" style="margin:0;padding-left:18px">${S.analyse[n.id].aenderungen.map(a=>`<li>${esc(a)}</li>`).join("")}</ul></details>`:""}`;
   const vgl = document.getElementById("vgl"), oben = vgl.querySelector(".oben"), griff = vgl.querySelector(".griff"), obenImg = oben.querySelector("img");
   const groesse = ()=>{ obenImg.style.width = vgl.clientWidth+"px"; obenImg.style.height = vgl.clientHeight+"px"; obenImg.style.objectFit="cover"; };
   const setze = p => { oben.style.width = p+"%"; griff.style.left = p+"%"; };

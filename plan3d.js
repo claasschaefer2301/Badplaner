@@ -2009,27 +2009,35 @@ function kiPlan(daten) {
   const neu = h.varianten.neu; if (!neu) return null;
   const ist = h.varianten.ist;
   const r = neu.raum, W = waende(r), poly = polygon(r);
-  const t0 = (r.tueren || [])[0], tw = t0 && W[t0.wand];
-  // Blick von der Tür in den Raum
-  let eye, n, rechts;
-  if (tw) { const u = clamp(t0.pos, 0, tw.len) + t0.breite / 2; eye = [tw.a[0] + tw.dir[0] * u, tw.a[1] + tw.dir[1] * u]; n = tw.n; }
-  else { eye = [r.laenge / 2, r.breite]; n = [0, -1]; }
-  rechts = [-n[1], n[0]];
-  const cm = v => Math.round(v * 100);
-  const maxTief = Math.max(...poly.map(q => (q[0] - eye[0]) * n[0] + (q[1] - eye[1]) * n[1]));
-  const lage = o => {
-    const { b } = achsen(o), rm = rueckMitte(o), d = [rm[0] - eye[0], rm[1] - eye[1]];
-    const tief = d[0] * n[0] + d[1] * n[1], seit = d[0] * rechts[0] + d[1] * rechts[1];
-    const bn = b[0] * n[0] + b[1] * n[1], br = b[0] * rechts[0] + b[1] * rechts[1];
-    let wand;
-    if (bn > 0.7) wand = `against the BACK wall (opposite the door), ${seit < -0.35 ? "on the left side" : seit > 0.35 ? "on the right side" : "in the middle"}`;
-    else if (bn < -0.7) wand = `against the DOOR wall (behind/next to the camera), ${seit < 0 ? "left of the door" : "right of the door"}`;
-    else {
-      const fern = Math.max(...ecken(o).map(q => (q[0] - eye[0]) * n[0] + (q[1] - eye[1]) * n[1]));
-      const seite = br > 0 ? "RIGHT" : "LEFT";
-      wand = fern > maxTief - 0.12 ? `in the BACK-${seite} corner (against the ${seite} wall and the back wall)` : `against the ${seite} wall, about ${Math.max(0, tief).toFixed(1).replace(".", ",")} m into the room from the door`;
-    }
-    return wand;
+  const cm = v => Math.round(v * 100), m2 = v => v.toFixed(2).replace(".", ",");
+  const seite = w => w.n[1] > 0.7 ? "top" : w.n[1] < -0.7 ? "bottom" : w.n[0] > 0.7 ? "left" : w.n[0] < -0.7 ? "right" : "diagonal";
+  const wandTxt = w => `wall ${WAND(w.i)} (${seite(w)} side of the plan)`;
+  // Trennwände und Räume
+  const trenn = neu.objekte.filter(o => o.typ === "innenwand");
+  const raumVon = (pl, pt) => {
+    if (!trenn.length) return "";
+    return trenn.map((t, i) => { const { b } = achsen(t), d = (pt[0] - t.x) * b[0] + (pt[1] - t.y) * b[1]; const sx = Math.abs(b[0]) > 0.5 ? (d * b[0] < 0 ? "LEFT" : "RIGHT") : (d * b[1] < 0 ? "UPPER" : "LOWER"); return sx; }).join("/") + " room";
+  };
+  // An welcher Wand steht ein Objekt?
+  const anWand = (pl, o) => {
+    const rm = rueckMitte(o);
+    let best = null;
+    W.forEach(w => { const u = (rm[0] - w.a[0]) * w.dir[0] + (rm[1] - w.a[1]) * w.dir[1], d = Math.abs((rm[0] - w.a[0]) * w.n[0] + (rm[1] - w.a[1]) * w.n[1]); if (u > -0.1 && u < w.len + 0.1 && d < 0.6 && (!best || d < best.d)) best = { w, u, d }; });
+    const vw = ["wc", "waschtisch"].includes(o.typ) ? vorwandHinter(pl, o) : null;
+    if (vw) { const x = anWand(pl, vw); return { ...x, vor: true }; }
+    if (best && best.d < 0.12 + (best.d >= 0.12 ? 0 : 0)) return best;
+    const it = pl.objekte.find(t => t.typ === "innenwand" && innen(ecken(t).map(q => q), rm[0] - achsen(o).b[0] * 0.05, rm[1] - achsen(o).b[1] * 0.05));
+    if (it) return { innenwand: true };
+    return best;
+  };
+  const lageTxt = (pl, o) => {
+    const x = anWand(pl, o), raum = raumVon(pl, [o.x, o.y]);
+    if (!x) return `free-standing at about x ${m2(o.x)} m / y ${m2(o.y)} m${raum ? ", " + raum : ""}`;
+    if (x.innenwand) return `against the PARTITION wall${raum ? ", in the " + raum : ""}`;
+    const { w, u } = x, hw = o.w / 2, von = Math.max(0, u - hw), bis = Math.min(w.len, u + hw);
+    const naheA = von < 0.35, naheB = w.len - bis < 0.35;
+    const ecke = naheA ? `in the corner with wall ${WAND((w.i - 1 + W.length) % W.length)}` : naheB ? `in the corner with wall ${WAND((w.i + 1) % W.length)}` : `${m2(von)}–${m2(bis)} m along it`;
+    return `against ${wandTxt(w)}${x.vor ? " (in front of the pre-wall)" : ""}, ${ecke}${raum ? ", in the " + raum : ""}`;
   };
   const besch = o => {
     const g = `${cm(o.w)} × ${cm(o.d)} cm`;
@@ -2054,25 +2062,51 @@ function kiPlan(daten) {
   };
   const g = neu.gestaltung || {};
   const fl = g.fliesenhoehe === "dusche" ? "Tiles floor-to-ceiling ONLY inside the shower area and on the pre-wall(s). ALL other wall surfaces are smooth painted plaster in off-white — no tiles there." : g.fliesenhoehe === "120" ? "Wall tiles up to 1.20 m height on all walls, smooth painted off-white plaster above." : "Wall tiles floor-to-ceiling on all walls.";
-  const wandName = o => { const { b } = achsen(o), bn = b[0] * n[0] + b[1] * n[1], br = b[0] * rechts[0] + b[1] * rechts[1]; return bn > 0.7 ? "BACK wall (opposite the door)" : bn < -0.7 ? "DOOR wall" : (br > 0 ? "RIGHT" : "LEFT") + " wall"; };
-  const zeilen = neu.objekte.filter(o => o.typ !== "innenwand").map(o => { const t = besch(o); return `- ${KI_NAME[o.typ] || o.typ}: ${t}, ${/ENTIRE wall/.test(t) ? `along the whole ${wandName(o)}` : lage(o)}.`; });
-  neu.objekte.filter(o => o.typ === "innenwand").forEach(o => zeilen.push(`- PARTITION wall (${cm(o.d)} cm) dividing the room${(o.opt.durchgang || 0) > 0.2 ? ` with a wide opening of ${cm(o.opt.durchgang)} cm` : ""}.`));
+  // Wände mit Türen und Fenstern
+  const wandZeilen = W.map(w => {
+    const teile = [];
+    (r.tueren || []).forEach((t, i) => { if (t.wand === w.i) teile.push(`door ${cm(t.breite)} cm wide at ${m2(t.pos)}–${m2(t.pos + t.breite)} m${raumVon(neu, [w.a[0] + w.dir[0] * (t.pos + t.breite / 2) + w.n[0] * 0.2, w.a[1] + w.dir[1] * (t.pos + t.breite / 2) + w.n[1] * 0.2]) ? " (into the " + raumVon(neu, [w.a[0] + w.dir[0] * (t.pos + t.breite / 2) + w.n[0] * 0.2, w.a[1] + w.dir[1] * (t.pos + t.breite / 2) + w.n[1] * 0.2]) + ")" : ""}`); });
+    if (r.fenster && r.fenster.wand === w.i) teile.push(`window ${cm(r.fenster.breite)} cm wide at ${m2(r.fenster.pos)}–${m2(r.fenster.pos + r.fenster.breite)} m, sill ${cm(r.fenster.bruestung)} cm`);
+    return `- ${wandTxt(w)}: ${m2(w.len)} m long${teile.length ? "; " + teile.join("; ") : ""}`;
+  }).filter(Boolean);
+  const objZeilen = pl => pl.objekte.filter(o => o.typ !== "innenwand").map(o => `- ${KI_NAME[o.typ] || o.typ}: ${pl === neu ? besch(o) : (TYPEN[o.typ]?.name || o.typ) + " " + cm(o.w) + " × " + cm(o.d) + " cm"}, ${lageTxt(pl, o)}.`);
+  const trennZeilen = pl => pl.objekte.filter(o => o.typ === "innenwand").map(o => `- PARTITION wall (${cm(o.d)} cm thick) dividing the bathroom into two rooms${(o.opt.durchgang || 0) > 0.2 ? `, with a wide OPEN passage of ${cm(o.opt.durchgang)} cm` : ", closed (no opening)"}.`);
+  // Was darf nicht erscheinen?
+  const verbot = [];
+  const hat = t => neu.objekte.some(o => o.typ === t);
+  if (!hat("wanne")) verbot.push("any bathtub");
+  if (!hat("waschmaschine")) verbot.push("a washing machine");
+  const du = neu.objekte.filter(o => o.typ === "dusche");
+  if (du.length && du.every(o => o.opt.abtrennung === "vorhang")) verbot.push("any glass panel, glass wall or glass shower screen (the shower is closed ONLY by a curtain)");
+  if (du.length && du.every(o => o.opt.abtrennung === "keine")) verbot.push("any shower screen or curtain");
+  if (du.length && du.every(o => o.opt.bodengleich !== false)) verbot.push("a raised shower tray or step (the shower floor is level with the bathroom floor)");
+  if (neu.objekte.filter(o => o.typ === "waschtisch").every(o => o.opt.unterschrank === false)) verbot.push("a cabinet under the washbasin");
+  verbot.push("a bidet, a second toilet or a second washbasin unless listed above");
   const entfallen = [];
   if (ist) {
     const anz = (v, t) => v.objekte.filter(o => o.typ === t).length;
-    ["wanne", "dusche", "waschmaschine", "waschtisch", "wc"].forEach(t => { if (anz(ist, t) > anz(neu, t)) entfallen.push(`The old ${(KI_NAME[t] || t).toLowerCase()} is REMOVED completely — fill its place with tiled/plastered wall and floor.`); });
+    ["wanne", "dusche", "waschmaschine", "waschtisch", "wc"].forEach(t => { if (anz(ist, t) > anz(neu, t)) entfallen.push(`The old ${(KI_NAME[t] || t).toLowerCase()} is REMOVED completely — fill its place with wall and floor as described.`); });
     if (ist.objekte.some(o => o.typ === "innenwand" && !(o.opt.durchgang > 0.2)) && neu.objekte.some(o => o.typ === "innenwand" && o.opt.durchgang > 0.2)) entfallen.push("A wide opening is cut into the existing partition wall.");
   }
   const text = [
-    `Room: about ${r.laenge.toFixed(2).replace(".", ",")} × ${r.breite.toFixed(2).replace(".", ",")} m, ceiling height ${r.hoehe.toFixed(2).replace(".", ",")} m, ${r.schraege ? "with a sloped ceiling exactly as visible in the photo" : "FLAT ceiling — there is NO sloped ceiling, do not add one"}. Directions are given as seen from the door looking into the room.`,
-    "Only the part of the room that is visible in the photo appears in the result. Objects of the plan that lie outside the photo's field of view stay invisible — never turn, widen or move the camera to show them.",
-    "Objects in the renovated bathroom (exactly these, nothing else):",
-    ...zeilen,
+    `FLOOR PLAN (bird's-eye view; "top/bottom/left/right side of the plan" are plan directions, NOT directions in the photo). Bathroom about ${m2(r.laenge)} × ${m2(r.breite)} m, ceiling height ${m2(r.hoehe)} m, ${r.schraege ? "with a sloped ceiling exactly as visible in the photo" : "FLAT ceiling — there is NO sloped ceiling, do not add one"}.`,
+    "WALLS (lettered clockwise; positions are measured from the start of each wall):",
+    ...wandZeilen,
+    ...(trenn.length ? ["ROOMS:", ...trennZeilen(neu)] : []),
+    ...(ist ? ["CURRENT STATE (what the photo should show today – use it to find out where the camera stands and which wall it looks at):", ...trennZeilen(ist), ...objZeilen(ist)] : []),
+    "PLANNED STATE (renovated bathroom – exactly these objects, nothing else):",
+    ...objZeilen(neu),
     ...entfallen,
     `Wall tiles: ${KI_WAND[g.wand] || "white matte tiles"}. ${fl}`,
     `Floor: ${KI_BODEN[g.boden] || "neutral floor tiles"}. Fittings: ${g.armatur === "schwarz" ? "matte black" : "chrome"}. Furniture: ${({ eiche: "oak", weiss: "white", anthrazit: "anthracite" })[g.moebel] || "oak"}.`,
+    "If the photo contradicts the plan about walls, windows or doors (e.g. a window the plan does not show), the PHOTO is right for the building itself; the plan decides only the sanitary objects and surfaces.",
+    "Only the part of the bathroom visible in the photo appears in the result. Objects in another room or outside the field of view stay invisible (an object in the other room may only be glimpsed through the open passage if the passage is in view).",
+    "MUST NOT APPEAR:",
+    ...verbot.map(v => "- " + v),
   ].join("\n");
-  return { text, png: kiGrundriss(neu, eye, n) };
+  const t0 = (r.tueren || [])[0], tw = t0 && W[t0.wand];
+  const eye = tw ? [tw.a[0] + tw.dir[0] * (t0.pos + t0.breite / 2), tw.a[1] + tw.dir[1] * (t0.pos + t0.breite / 2)] : [r.laenge / 2, r.breite];
+  return { text, png: kiGrundriss(neu, eye, tw ? tw.n : [0, -1]) };
 }
 function kiGrundriss(p, eye, n, de = false) {
   const NAME = de ? { wc: "WC", waschtisch: "WASCHTISCH", dusche: "DUSCHE", wanne: "WANNE", vorwand: "VORWAND", heizkoerper: "HK", waschmaschine: "WM", innenwand: "WAND" } : KI_NAME;
