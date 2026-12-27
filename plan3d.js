@@ -772,6 +772,14 @@ function baueSzene(plan, ansicht) {
         if (y1 < h - 0.01 || true) q([x0, y1, 0], [x1, y1, 0], [x1, y1, d], [x0, y1, d], [0, 1, 0], [x0, 0], [x1, 0], [x1, d], [x0, d]);
         if (y0 > 0.01) q([x0, y0, d], [x1, y0, d], [x1, y0, 0], [x0, y0, 0], [0, -1, 0], [x0, 0], [x1, 0], [x1, d], [x0, d]);
       });
+      if (dg > 0.2 && o.opt.schiebetuer && !inst) {
+        // Schiebetür offen neben dem Durchgang, vor der Wand laufend, mit Laufschiene
+        const links = dp >= dg - 0.05 || dp >= (o.w - dp - dg);
+        const a0 = links ? -hw + dp - dg : -hw + dp + dg, a1 = a0 + dg, z0 = d + 0.015, z1 = d + 0.055;
+        box(weiss, T, a0, 0.01, z0, a1, 2.06, z1);
+        box(chrom, T, (links ? a0 + 0.06 : a1 - 0.08), 0.95, z1, (links ? a0 + 0.08 : a1 - 0.06), 1.15, z1 + 0.012);
+        rohr(chrom, T(Math.min(a0, -hw + dp) - 0.05, 2.1, d + 0.035), T(Math.max(a1, -hw + dp + dg) + 0.05, 2.1, d + 0.035), 0.012);
+      }
     } else if (o.typ === "wc") {
       const dy = mass(o, "ok") - 0.40, dp = mass(o, "dp");
       if (!inst) { box(keramik, T, -0.15, 0.25 + dy, 0, 0.15, 0.40 + dy, 0.12); }
@@ -1710,6 +1718,7 @@ function beschreibeObjekt(o) {
       if (o.typ === "waschtisch") return `${t} ${fmtCm(o.w)}${o.opt.unterschrank === false ? ", unterfahrbar" : ", mit Unterschrank"}${o.opt.spiegel !== false ? ", mit Spiegel" : ""}`;
       if (o.typ === "heizkoerper") return o.opt.art === "platte" ? `Heizkörper ${Math.round(o.w * 1000)} × ${Math.round(mass(o, "h") * 1000)} mm` : `Badheizkörper ${fmtCm(o.w)}`;
       if (o.typ === "vorwand") return `Vorwand ${o.opt.hoch === "raum" ? "raumhoch" : "halbhoch mit Ablage"}, ${fmtCm(o.w)} lang`;
+      if (o.typ === "innenwand" && o.opt.schiebetuer && (o.opt.durchgang || 0) > 0.2) return `Großer Durchgang ${fmtCm(o.opt.durchgang)} mit Schiebetür`;
       if (o.typ === "innenwand") return `Großer Durchgang ${fmtCm(o.opt.durchgang)} zwischen den Räumen`;
       if (o.typ === "wc") return `Wand-WC${o.mass?.ok ? `, Sitzhöhe ${Math.round(mass(o, "ok") * 100)} cm` : ""}`;
       return `${t} ${fmtCm(o.w)}`;
@@ -1849,7 +1858,7 @@ function panel() {
   const num = (id, val, label) => `<label class="feld" for="${id}" style="flex:1 1 110px">${label}<input type="number" id="${id}" value="${Math.round(val * 100)}" step="1" min="10" max="400" inputmode="numeric"></label>`;
   let opt = "";
   if (o.typ === "vorwand") opt = `<label class="feld" for="p3oh" style="flex:1 1 150px">Höhe<select id="p3oh"><option value="halb" ${o.opt.hoch !== "raum" ? "selected" : ""}>halbhoch mit Ablage (114 cm)</option><option value="raum" ${o.opt.hoch === "raum" ? "selected" : ""}>raumhoch</option></select></label>`;
-  if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>`;
+  if (o.typ === "innenwand") opt = `<label class="feld" for="p3odg" style="flex:1 1 140px">Durchgang (cm, 0 = keiner)<input type="number" id="p3odg" value="${Math.round((o.opt.durchgang || 0) * 100)}" min="0" max="300" step="1" inputmode="numeric"></label><label class="feld" for="p3odp" style="flex:1 1 140px">Durchgang ab Wandende (cm)<input type="number" id="p3odp" value="${Math.round((o.opt.dpos ?? Math.max(0, (o.w - (o.opt.durchgang || 0)) / 2)) * 100)}" min="0" max="1000" step="1" inputmode="numeric"></label>${(o.opt.durchgang || 0) > 0.2 ? `<label class="feld" for="p3ost" style="flex:1 1 160px">Durchgang<select id="p3ost"><option value="offen" ${!o.opt.schiebetuer ? "selected" : ""}>offen, eckig</option><option value="schiebe" ${o.opt.schiebetuer ? "selected" : ""}>mit Schiebetür (vor der Wand)</option></select></label>` : ""}`;
   if (o.typ === "heizkoerper") opt = `<label class="feld" for="p3oart" style="flex:1 1 160px">Bauart<select id="p3oart"><option value="bad" ${o.opt.art !== "platte" ? "selected" : ""}>Badheizkörper (Handtuch)</option><option value="platte" ${o.opt.art === "platte" ? "selected" : ""}>Flach-/Kompaktheizkörper</option></select></label>`;
   if (o.typ === "dusche") opt = `<label class="feld" for="p3oab" style="flex:1 1 140px">Abtrennung<select id="p3oab">${[["glas", "Glaswand"], ["vorhang", "Duschvorhang"], ["keine", "keine"]].map(([k, t]) => `<option value="${k}" ${(o.opt.abtrennung || "glas") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>${(o.opt.abtrennung || "glas") === "glas" ? `<label class="feld" for="p3ogl" style="flex:1 1 140px">Glaswand<select id="p3ogl"><option value="walkin" ${o.opt.glas !== "voll" ? "selected" : ""}>Walk-in (bis 1 m)</option><option value="voll" ${o.opt.glas === "voll" ? "selected" : ""}>Über die ganze Länge</option></select></label>` : ""}<label class="zeile" for="p3obg" style="gap:8px;align-self:flex-end;min-height:46px"><input type="checkbox" id="p3obg" ${o.opt.bodengleich !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> bodengleich</label>`;
   if (o.typ === "waschtisch") opt = `<label class="zeile" for="p3ous" style="gap:8px;min-height:46px"><input type="checkbox" id="p3ous" ${o.opt.unterschrank !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Unterschrank</label><label class="zeile" for="p3osp" style="gap:8px;min-height:46px"><input type="checkbox" id="p3osp" ${o.opt.spiegel !== false ? "checked" : ""} style="width:22px;height:22px;accent-color:var(--blau)"> Spiegel</label>`;
@@ -1912,6 +1921,7 @@ function bindePanel() {
   $("p3weg").onclick = () => { plan.objekte = plan.objekte.filter(x => x !== o); auswahl = null; aktualisiere({ nur2d: true, panel: true }); };
   $("p3ow").onchange = e => { o.w = clamp(Number(e.target.value) / 100, 0.1, 4); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
   $("p3od").onchange = e => { o.d = clamp(Number(e.target.value) / 100, 0.05, 3); einrasten(plan, o); aktualisiere({ nur2d: true, panel: true }); };
+  if ($("p3ost")) $("p3ost").onchange = e => { o.opt.schiebetuer = e.target.value === "schiebe"; aktualisiere({ nur2d: true, panel: true }); };
   if ($("p3odg")) $("p3odg").onchange = e => { o.opt.durchgang = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   if ($("p3odp")) $("p3odp").onchange = e => { o.opt.dpos = clamp(Number(e.target.value) / 100, 0, o.w); setTimeout(() => aktualisiere({ nur2d: true, panel: true }), 0); };
   document.querySelectorAll("[data-quer]").forEach(b => b.onclick = () => { const { b: bk } = achsen(o), d = Number(b.dataset.quer); o.x += bk[0] * d; o.y += bk[1] * d; aktualisiere({ nur2d: true, panel: true }); });
@@ -2092,7 +2102,7 @@ function kiPlan(daten) {
     let off = "";
     if (dg > 0.2) {
       const dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg)), a = [o.x + u[0] * (-o.w / 2 + dp), o.y + u[1] * (-o.w / 2 + dp)], b = [o.x + u[0] * (-o.w / 2 + dp + dg), o.y + u[1] * (-o.w / 2 + dp + dg)];
-      off = senk ? `, with a wide OPEN passage ${cm(dg)} cm wide and about 2,10 m high, from ${m2(Math.min(a[1], b[1]) - bbx.y0)} m to ${m2(Math.max(a[1], b[1]) - bbx.y0)} m measured from the top side of the plan` : `, with a wide OPEN passage ${cm(dg)} cm wide and about 2,10 m high, from ${m2(Math.min(a[0], b[0]) - bbx.x0)} m to ${m2(Math.max(a[0], b[0]) - bbx.x0)} m measured from the left side of the plan`;
+      off = senk ? `, with a wide RECTANGULAR passage (straight flat lintel, sharp square corners, NO arch) ${cm(dg)} cm wide and about 2,10 m high${o.opt.schiebetuer ? `, fitted with a white flush sliding door that runs on a rail in front of the wall on the ${achsen(o).b[0] > 0 ? "LEFT" : "RIGHT"} room side and is shown OPEN, slid aside ${(dp >= dg - 0.05) === (u[1] > 0) ? "towards the top side of the plan" : "towards the bottom side of the plan"}, covering the wall next to the opening` : ""}, from ${m2(Math.min(a[1], b[1]) - bbx.y0)} m to ${m2(Math.max(a[1], b[1]) - bbx.y0)} m measured from the top side of the plan` : `, with a wide RECTANGULAR passage (straight flat lintel, NO arch) ${cm(dg)} cm wide and about 2,10 m high${o.opt.schiebetuer ? ", fitted with a white sliding door shown OPEN beside the opening" : ""}, from ${m2(Math.min(a[0], b[0]) - bbx.x0)} m to ${m2(Math.max(a[0], b[0]) - bbx.x0)} m measured from the left side of the plan`;
     }
     return `- PARTITION wall (${cm(o.d)} cm thick) dividing the bathroom into two rooms: ${groesse}${dg > 0.2 ? off : ", closed (no opening)"}.`;
   });
@@ -2118,6 +2128,7 @@ function kiPlan(daten) {
   if (du.length && du.every(o => o.opt.bodengleich !== false)) verbot.push("a raised shower tray or step (the shower floor is level with the bathroom floor)");
   if (neu.objekte.filter(o => o.typ === "waschtisch").every(o => o.opt.unterschrank === false)) verbot.push("a cabinet under the washbasin");
   verbot.push("a bidet, a second toilet or a second washbasin unless listed above");
+  if (neu.objekte.some(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2)) verbot.push("an arched, rounded or curved passage — the opening in the partition is strictly rectangular with a straight horizontal lintel");
   // Nebenraum hinter dem Durchgang: Größe verbindlich machen (geht auch in den Bild-Prompt)
   neu.objekte.filter(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2).forEach(t => {
     const { u } = achsen(t), senk = Math.abs(u[1]) > 0.5;
