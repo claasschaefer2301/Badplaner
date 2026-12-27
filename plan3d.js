@@ -2085,7 +2085,28 @@ function kiPlan(daten) {
     return `- ${wandTxt(w)}: ${m2(w.len)} m long${teile.length ? "; " + teile.join("; ") : ""}`;
   }).filter(Boolean);
   const objZeilen = pl => pl.objekte.filter(o => o.typ !== "innenwand").map(o => `- ${KI_NAME[o.typ] || o.typ}: ${pl === neu ? besch(o) : (TYPEN[o.typ]?.name || o.typ) + " " + cm(o.w) + " × " + cm(o.d) + " cm"}, ${lageTxt(pl, o)}.`);
-  const trennZeilen = pl => pl.objekte.filter(o => o.typ === "innenwand").map(o => `- PARTITION wall (${cm(o.d)} cm thick) dividing the bathroom into two rooms${(o.opt.durchgang || 0) > 0.2 ? `, with a wide OPEN passage of ${cm(o.opt.durchgang)} cm` : ", closed (no opening)"}.`);
+  const bbx = { x0: Math.min(...poly.map(q => q[0])), x1: Math.max(...poly.map(q => q[0])), y0: Math.min(...poly.map(q => q[1])), y1: Math.max(...poly.map(q => q[1])) };
+  const trennZeilen = pl => pl.objekte.filter(o => o.typ === "innenwand").map(o => {
+    const { u } = achsen(o), senk = Math.abs(u[1]) > 0.5, dg = o.opt.durchgang || 0;
+    const groesse = senk ? `LEFT room about ${m2(o.x - bbx.x0)} m wide, RIGHT room about ${m2(bbx.x1 - o.x)} m wide (both ${m2(bbx.y1 - bbx.y0)} m deep)` : `UPPER room about ${m2(o.y - bbx.y0)} m deep, LOWER room about ${m2(bbx.y1 - o.y)} m deep`;
+    let off = "";
+    if (dg > 0.2) {
+      const dp = clamp(o.opt.dpos ?? (o.w - dg) / 2, 0, Math.max(0, o.w - dg)), a = [o.x + u[0] * (-o.w / 2 + dp), o.y + u[1] * (-o.w / 2 + dp)], b = [o.x + u[0] * (-o.w / 2 + dp + dg), o.y + u[1] * (-o.w / 2 + dp + dg)];
+      off = senk ? `, with a wide OPEN passage ${cm(dg)} cm wide and about 2,10 m high, from ${m2(Math.min(a[1], b[1]) - bbx.y0)} m to ${m2(Math.max(a[1], b[1]) - bbx.y0)} m measured from the top side of the plan` : `, with a wide OPEN passage ${cm(dg)} cm wide and about 2,10 m high, from ${m2(Math.min(a[0], b[0]) - bbx.x0)} m to ${m2(Math.max(a[0], b[0]) - bbx.x0)} m measured from the left side of the plan`;
+    }
+    return `- PARTITION wall (${cm(o.d)} cm thick) dividing the bathroom into two rooms: ${groesse}${dg > 0.2 ? off : ", closed (no opening)"}.`;
+  });
+  // Blick durch den Durchgang: der andere Raum ist hell, groß, eigenes Fenster
+  const durchblick = (() => {
+    const t = neu.objekte.find(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2); if (!t) return "";
+    const { u } = achsen(t), senk = Math.abs(u[1]) > 0.5;
+    const raeume = senk ? [["LEFT", o => o.x < t.x, t.x - bbx.x0], ["RIGHT", o => o.x > t.x, bbx.x1 - t.x]] : [["UPPER", o => o.y < t.y, t.y - bbx.y0], ["LOWER", o => o.y > t.y, bbx.y1 - t.y]];
+    return raeume.map(([name, drin, breite]) => {
+      const fen = alleFenster(r).filter(f => { const w = W[f.wand]; if (!w) return false; const m = [w.a[0] + w.dir[0] * (f.pos + f.breite / 2), w.a[1] + w.dir[1] * (f.pos + f.breite / 2)]; return drin({ x: m[0], y: m[1] }); });
+      const ob = neu.objekte.filter(o => o.typ !== "innenwand" && drin(o)).map(o => (KI_NAME[o.typ] || o.typ).toLowerCase());
+      return `If the camera stands in the other room and looks through the passage, the ${name} room appears as a spacious, BRIGHT room (about ${m2(breite)} m wide${fen.length ? `, with its own window giving daylight` : ""}) containing: ${ob.join(", ") || "nothing"}. Same floor tiles continue level through the passage, same wall colour and lighting – it must NOT look like a narrow dark niche.`;
+    }).join("\n");
+  })();
   // Was darf nicht erscheinen?
   const verbot = [];
   const hat = t => neu.objekte.some(o => o.typ === t);
@@ -2114,6 +2135,7 @@ function kiPlan(daten) {
     ...entfallen,
     `Wall tiles: ${KI_WAND[g.wand] || "white matte tiles"}. ${fl}`,
     `Floor: ${KI_BODEN[g.boden] || "neutral floor tiles"}. Fittings: ${g.armatur === "schwarz" ? "matte black" : "chrome"}. Furniture: ${({ eiche: "oak", weiss: "white", anthrazit: "anthracite" })[g.moebel] || "oak"}.`,
+    ...(durchblick ? ["VIEW THROUGH THE PASSAGE:", durchblick] : []),
     "If the photo contradicts the plan about walls, windows or doors (e.g. a window the plan does not show), the PHOTO is right for the building itself; the plan decides only the sanitary objects and surfaces.",
     "Only the part of the bathroom visible in the photo appears in the result. Objects in another room or outside the field of view stay invisible (an object in the other room may only be glimpsed through the open passage if the passage is in view).",
     "MUST NOT APPEAR:",
