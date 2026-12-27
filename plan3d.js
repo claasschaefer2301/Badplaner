@@ -650,7 +650,7 @@ function baueSzene(plan, ansicht) {
     const brk = new Set([0, w.len]);
     const loecher = [];
     (r.tueren || []).filter(t => t.wand === w.i).forEach(t => { const p0 = clamp(t.pos, 0, Math.max(0, w.len - 0.4)), p1 = Math.min(w.len, p0 + t.breite); loecher.push({ u0: p0, u1: p1, v0: 0, v1: 2.01, art: "tuer" }); });
-    if (r.fenster && r.fenster.wand === w.i) { const p0 = clamp(r.fenster.pos, 0, w.len - 0.3), p1 = Math.min(w.len, p0 + r.fenster.breite); loecher.push({ u0: p0, u1: p1, v0: r.fenster.bruestung, v1: r.fenster.bruestung + r.fenster.hoehe, art: "fenster" }); }
+    alleFenster(r).filter(f => f.wand === w.i).forEach(f => { const p0 = clamp(f.pos, 0, w.len - 0.3), p1 = Math.min(w.len, p0 + f.breite); loecher.push({ u0: p0, u1: p1, v0: f.bruestung, v1: f.bruestung + f.hoehe, art: "fenster" }); });
     const topW = u => deckeBei(r, W, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u);
     loecher.forEach(l => { brk.add(l.u0); brk.add(l.u1); l.v1 = Math.min(l.v1, Math.min(topW(l.u0), topW(l.u1)) - 0.05); if (l.v1 <= l.v0 + 0.1) l.weg = true; });
     for (let i = loecher.length - 1; i >= 0; i--) if (loecher[i].weg) loecher.splice(i, 1);
@@ -1175,7 +1175,7 @@ function kiRaum(p) {
     hoehe: p.raum.hoehe, umriss: poly.map(q => [r2(q[0]), r2(q[1])]),
     waende: W.map(w => ({ wand: WAND(w.i), index: w.i, von: [r2(w.a[0]), r2(w.a[1])], bis: [r2(w.b[0]), r2(w.b[1])], laenge: r2(w.len), innen_normal: [r2(w.n[0]), r2(w.n[1])] })),
     tueren: (p.raum.tueren || []).map(t => ({ ...t, wandBuchstabe: WAND(t.wand) })),
-    fenster: p.raum.fenster ? { ...p.raum.fenster, wandBuchstabe: WAND(p.raum.fenster.wand) } : null,
+    fenster: alleFenster(p.raum).map(f => ({ ...f, wandBuchstabe: WAND(f.wand) })),
     fallstrang: p.strang ? { ...p.strang, wandBuchstabe: WAND(p.strang.wand) } : null,
   };
 }
@@ -1229,6 +1229,7 @@ async function kiAendern(text) {
   }
 }
 
+function alleFenster(r) { return [r && r.fenster, ...((r && r.weitereFenster) || [])].filter(f => f && Number.isFinite(f.wand)); }
 function fmtZahl(v) { return (Math.round(v * 100) / 100).toLocaleString("de-DE", { minimumFractionDigits: v < 10 ? 2 : 1, maximumFractionDigits: 2 }); }
 function wechsleVariante(k) {
   if (!huelle.varianten[k]) {
@@ -1247,6 +1248,7 @@ function normalisiere(p) {
   p.raum = { ...s.raum, ...(p.raum || {}) };
   if (hatteTuer && !(p.raum.tueren && p.raum.tueren.length && p.raum.tueren !== s.raum.tueren)) p.raum.tueren = [p.raum.tuer];
   delete p.raum.tuer;
+  if (!Array.isArray(p.raum.weitereFenster)) p.raum.weitereFenster = [];
   p.gestaltung = { ...s.gestaltung, ...(p.gestaltung || {}) };
   p.strang = p.strang || s.strang; p.objekte = p.objekte || []; p.stufe = p.stufe || "komfort";
   p.objekte.forEach(o => { o.opt = o.opt || {}; o.mass = o.mass || {}; });
@@ -1386,12 +1388,12 @@ function svgPlan() {
     s += `<line x1="${a[0]}" y1="${a[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#2f3f73" stroke-width="${sw * 1.5}"/>`;
     s += `<path d="M ${q[0]} ${q[1]} A ${u1 - u0} ${u1 - u0} 0 0 ${0} ${b[0]} ${b[1]}" fill="none" stroke="#7d8bb0" stroke-width="${sw}" stroke-dasharray="0.03 0.02"/>`;
   });
-  if (r.fenster && W[r.fenster.wand]) {
-    const w = W[r.fenster.wand], u0 = clamp(r.fenster.pos, 0, w.len - 0.3), u1 = Math.min(w.len, u0 + r.fenster.breite);
+  alleFenster(r).filter(f => W[f.wand]).forEach(f => {
+    const w = W[f.wand], u0 = clamp(f.pos, 0, w.len - 0.3), u1 = Math.min(w.len, u0 + f.breite);
     const a = P(w, u0), b = P(w, u1);
     s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#fff" stroke-width="0.1"/>`;
     [-0.025, 0.025].forEach(d => { const a2 = P(w, u0, d), b2 = P(w, u1, d); s += `<line x1="${a2[0]}" y1="${a2[1]}" x2="${b2[0]}" y2="${b2[1]}" stroke="#5aa9dc" stroke-width="${sw * 1.5}"/>`; });
-  }
+  });
   // Wandbezeichnungen und Maße
   W.forEach(w => {
     const m = P(w, w.len / 2, -0.2);
@@ -1681,7 +1683,9 @@ ${nur ? "" : `      <details class="p3raum" ${plan._raumOffen ? "open" : ""}>
           ${r.form === "L" ? `<div class="zeile">${sel("p3ecke", "Ausschnitt-Ecke", { ro: "rechts oben", ru: "rechts unten", lu: "links unten", lo: "links oben" }, r.ecke)}${num("p3lL", r.lL, "Ausschnitt Länge (m)", 0.01, 0.3, 10)}${num("p3lB", r.lB, "Ausschnitt Breite (m)", 0.01, 0.3, 10)}</div>` : ""}
           ${(r.tueren || []).map((t, i) => `<div class="zeile"><label class="feld" for="p3tw${i}">Tür ${i + 1} in<select id="p3tw${i}" data-tuer="${i}" data-tk="wand">${wandOpt(t.wand)}</select></label>${num("p3tp" + i, t.pos, "Abstand vom Wandanfang (m)").replace("<input", `<input data-tuer="${i}" data-tk="pos"`)}${num("p3tb" + i, t.breite, "Türbreite (m)", 0.01, 0.5, 1.5).replace("<input", `<input data-tuer="${i}" data-tk="breite"`)}<button type="button" class="btn klein text" data-tuerweg="${i}" style="align-self:flex-end">Entfernen</button></div>`).join("")}
           <div><button type="button" class="btn klein" id="p3tneu">+ Tür</button></div>
-          <div class="zeile"><label class="feld" for="p3fw">Fenster in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
+          <div class="zeile"><label class="feld" for="p3fw">Fenster${(r.weitereFenster || []).length ? " 1" : ""} in<select id="p3fw">${wandOpt(r.fenster ? r.fenster.wand : -1, "kein Fenster")}</select></label>${r.fenster ? num("p3fp", r.fenster.pos, "Abstand vom Wandanfang (m)") + num("p3fb", r.fenster.breite, "Breite (m)", 0.01, 0.3, 4) + num("p3fbr", r.fenster.bruestung, "Brüstung (m)", 0.01, 0, 2.2) + num("p3fh", r.fenster.hoehe, "Höhe (m)", 0.01, 0.3, 2.5) : ""}</div>
+          ${(r.weitereFenster || []).map((f, i) => `<div class="zeile"><label class="feld" for="p3xw${i}">Fenster ${i + 2} in<select id="p3xw${i}" data-xf="${i}" data-xk="wand">${wandOpt(f.wand)}</select></label>${num("p3xp" + i, f.pos, "Abstand vom Wandanfang (m)").replace("<input", `<input data-xf="${i}" data-xk="pos"`)}${num("p3xb" + i, f.breite, "Breite (m)", 0.01, 0.3, 4).replace("<input", `<input data-xf="${i}" data-xk="breite"`)}${num("p3xbr" + i, f.bruestung, "Brüstung (m)", 0.01, 0, 2.2).replace("<input", `<input data-xf="${i}" data-xk="bruestung"`)}${num("p3xh" + i, f.hoehe, "Höhe (m)", 0.01, 0.3, 2.5).replace("<input", `<input data-xf="${i}" data-xk="hoehe"`)}<button type="button" class="btn klein text" data-xfweg="${i}" style="align-self:flex-end">Entfernen</button></div>`).join("")}
+          ${r.fenster ? `<div><button type="button" class="btn klein" id="p3fneu">+ weiteres Fenster</button></div>` : ""}
           <div class="zeile"><label class="feld" for="p3sw">Dachschräge an<select id="p3sw">${wandOpt(r.schraege ? r.schraege.wand : -1, "keine Schräge")}</select></label>${r.schraege ? num("p3sk", r.schraege.kniestock, "Kniestock (m)", 0.01, 0.3, 2.5) + num("p3st", r.schraege.tiefe, "Schräge bis volle Höhe nach (m)", 0.01, 0.2, 5) : ""}</div>
           <div class="zeile">${sel("p3bf", "Barrierefrei prüfen (DIN 18040-2)", { aus: "nicht prüfen", B: "barrierefrei – Flächen 120 × 120", R: "rollstuhlgerecht R – Flächen 150 × 150" }, bfStufe(plan) || "aus")}</div>
           <p class="leise" style="margin:0">Wände werden im Uhrzeigersinn ab der oberen linken Ecke benannt (A, B, C …). Der Wandanfang ist jeweils die Ecke, an der die Wand im Uhrzeigersinn beginnt.</p>
@@ -1746,7 +1750,7 @@ function monteurDaten(p) {
     raumform: polygon(p.raum).length + " Ecken",
     waende: W.map(w => [`Wand ${WAND(w.i)}`, fmtM(w.len)]),
     tueren: (p.raum.tueren || []).map((t, i) => `Tür ${i + 1}: Wand ${WAND(t.wand)}, ${fmtM(t.pos)} vom Wandanfang, ${fmtCm(t.breite)} breit`),
-    fenster: p.raum.fenster ? `Fenster: Wand ${WAND(p.raum.fenster.wand)}, ${fmtM(p.raum.fenster.pos)} vom Wandanfang, ${fmtCm(p.raum.fenster.breite)} breit, Brüstung ${fmtCm(p.raum.fenster.bruestung)}` : "",
+    fenster: alleFenster(p.raum).map((f, i, a) => `Fenster${a.length > 1 ? " " + (i + 1) : ""}: Wand ${WAND(f.wand)}, ${fmtM(f.pos)} vom Wandanfang, ${fmtCm(f.breite)} breit, Brüstung ${fmtCm(f.bruestung)}`).join(" · "),
   };
 }
 /* Bilder und Texte für Kunden-PDF: rendert Vorher/Nachher unsichtbar */
@@ -1993,8 +1997,11 @@ function bindeFormular() {
   document.querySelectorAll("[data-tuer]").forEach(el => el.onchange = () => { const t = r.tueren[Number(el.dataset.tuer)]; t[el.dataset.tk] = Number(el.value); setTimeout(raumAend, 0); });
   document.querySelectorAll("[data-tuerweg]").forEach(b => b.onclick = () => { r.tueren.splice(Number(b.dataset.tuerweg), 1); raumAend(); });
   $("p3tneu").onclick = () => { r.tueren = r.tueren || []; r.tueren.push({ wand: 0, pos: 0.3, breite: 0.8 }); raumAend(); };
-  $("p3fw").onchange = e => { const v = Number(e.target.value); r.fenster = v < 0 ? null : { wand: v, pos: r.fenster?.pos ?? 0.5, breite: r.fenster?.breite ?? 0.8, bruestung: r.fenster?.bruestung ?? 1.1, hoehe: r.fenster?.hoehe ?? 1.0 }; raumAend(); };
+  $("p3fw").onchange = e => { const v = Number(e.target.value); if (v < 0 && (r.weitereFenster || []).length) { r.fenster = r.weitereFenster.shift(); raumAend(); return; } r.fenster = v < 0 ? null : { wand: v, pos: r.fenster?.pos ?? 0.5, breite: r.fenster?.breite ?? 0.8, bruestung: r.fenster?.bruestung ?? 1.1, hoehe: r.fenster?.hoehe ?? 1.0 }; raumAend(); };
   if (r.fenster) ["p3fp:pos", "p3fb:breite", "p3fbr:bruestung", "p3fh:hoehe"].forEach(s => { const [id, k] = s.split(":"); $(id).onchange = () => { r.fenster[k] = n(id); raumAend(); }; });
+  document.querySelectorAll("[data-xf]").forEach(el => el.onchange = () => { const f = r.weitereFenster[Number(el.dataset.xf)]; f[el.dataset.xk] = el.tagName === "SELECT" ? Number(el.value) : n(el.id); raumAend(); });
+  document.querySelectorAll("[data-xfweg]").forEach(b => b.onclick = () => { r.weitereFenster.splice(Number(b.dataset.xfweg), 1); raumAend(); });
+  if ($("p3fneu")) $("p3fneu").onclick = () => { (r.weitereFenster = r.weitereFenster || []).push({ wand: r.fenster.wand, pos: 0.2, breite: 0.8, bruestung: 1.1, hoehe: 1.0 }); raumAend(); };
   $("p3sw").onchange = e => { const v = Number(e.target.value); r.schraege = v < 0 ? null : { wand: v, kniestock: r.schraege?.kniestock ?? 1.0, tiefe: r.schraege?.tiefe ?? 1.2 }; raumAend(); };
   if (r.schraege) { $("p3sk").onchange = () => { r.schraege.kniestock = n("p3sk"); raumAend(); }; $("p3st").onchange = () => { r.schraege.tiefe = n("p3st"); raumAend(); }; }
 }
@@ -2066,7 +2073,7 @@ function kiPlan(daten) {
   const wandZeilen = W.map(w => {
     const teile = [];
     (r.tueren || []).forEach((t, i) => { if (t.wand === w.i) teile.push(`door ${cm(t.breite)} cm wide at ${m2(t.pos)}–${m2(t.pos + t.breite)} m${raumVon(neu, [w.a[0] + w.dir[0] * (t.pos + t.breite / 2) + w.n[0] * 0.2, w.a[1] + w.dir[1] * (t.pos + t.breite / 2) + w.n[1] * 0.2]) ? " (into the " + raumVon(neu, [w.a[0] + w.dir[0] * (t.pos + t.breite / 2) + w.n[0] * 0.2, w.a[1] + w.dir[1] * (t.pos + t.breite / 2) + w.n[1] * 0.2]) + ")" : ""}`); });
-    if (r.fenster && r.fenster.wand === w.i) teile.push(`window ${cm(r.fenster.breite)} cm wide at ${m2(r.fenster.pos)}–${m2(r.fenster.pos + r.fenster.breite)} m, sill ${cm(r.fenster.bruestung)} cm`);
+    alleFenster(r).filter(f => f.wand === w.i).forEach(f => { const pm = [w.a[0] + w.dir[0] * (f.pos + f.breite / 2) + w.n[0] * 0.2, w.a[1] + w.dir[1] * (f.pos + f.breite / 2) + w.n[1] * 0.2], rv = raumVon(neu, pm); teile.push(`window ${cm(f.breite)} cm wide at ${m2(f.pos)}–${m2(f.pos + f.breite)} m, sill ${cm(f.bruestung)} cm${rv ? " (in the " + rv + ")" : ""}`); });
     return `- ${wandTxt(w)}: ${m2(w.len)} m long${teile.length ? "; " + teile.join("; ") : ""}`;
   }).filter(Boolean);
   const objZeilen = pl => pl.objekte.filter(o => o.typ !== "innenwand").map(o => `- ${KI_NAME[o.typ] || o.typ}: ${pl === neu ? besch(o) : (TYPEN[o.typ]?.name || o.typ) + " " + cm(o.w) + " × " + cm(o.d) + " cm"}, ${lageTxt(pl, o)}.`);
@@ -2127,7 +2134,7 @@ function kiGrundriss(p, eye, n, de = false) {
     g.fillStyle = farbe; g.font = "bold 26px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(txt, ...m);
   };
   (r.tueren || []).forEach(t => { const w = W[t.wand]; if (w) loch(w, t.pos, Math.min(w.len, t.pos + t.breite), "#d33", de ? "TÜR" : "DOOR"); });
-  if (r.fenster && W[r.fenster.wand]) { const w = W[r.fenster.wand]; loch(w, r.fenster.pos, Math.min(w.len, r.fenster.pos + r.fenster.breite), "#2a7de1", de ? "FENSTER" : "WINDOW"); }
+  alleFenster(r).filter(f => W[f.wand]).forEach(f => { const w = W[f.wand]; loch(w, f.pos, Math.min(w.len, f.pos + f.breite), "#2a7de1", de ? "FENSTER" : "WINDOW"); });
   const farben = { wc: "#ffffff", waschtisch: "#ffffff", dusche: "#cfe6f7", wanne: "#ffffff", vorwand: "#c9c9c9", heizkoerper: "#ffe2b8", innenwand: "#111", waschmaschine: "#ffffff" };
   p.objekte.slice().sort((a, b) => (a.typ === "vorwand" ? -1 : 0) - (b.typ === "vorwand" ? -1 : 0)).forEach(o => {
     const e = ecken(o).map(q => P(...q));
