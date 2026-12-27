@@ -2118,6 +2118,19 @@ function kiPlan(daten) {
   if (du.length && du.every(o => o.opt.bodengleich !== false)) verbot.push("a raised shower tray or step (the shower floor is level with the bathroom floor)");
   if (neu.objekte.filter(o => o.typ === "waschtisch").every(o => o.opt.unterschrank === false)) verbot.push("a cabinet under the washbasin");
   verbot.push("a bidet, a second toilet or a second washbasin unless listed above");
+  // Nebenraum hinter dem Durchgang: Größe verbindlich machen (geht auch in den Bild-Prompt)
+  neu.objekte.filter(o => o.typ === "innenwand" && (o.opt.durchgang || 0) > 0.2).forEach(t => {
+    const { u } = achsen(t), senk = Math.abs(u[1]) > 0.5;
+    const seiten = senk ? [["LEFT", t.x - bbx.x0, q => q.x < t.x], ["RIGHT", bbx.x1 - t.x, q => q.x > t.x]] : [["UPPER", t.y - bbx.y0, q => q.y < t.y], ["LOWER", bbx.y1 - t.y, q => q.y > t.y]];
+    const tiefe = senk ? bbx.y1 - bbx.y0 : bbx.x1 - bbx.x0;
+    seiten.forEach(([name, breite, drin], i) => {
+      const andere = seiten[1 - i];
+      const ob = neu.objekte.filter(o => o.typ !== "innenwand" && drin(o));
+      const dusche = ob.find(o => o.typ === "dusche");
+      const fen = alleFenster(r).some(f => { const w = W[f.wand]; if (!w) return false; const m = [w.a[0] + w.dir[0] * (f.pos + f.breite / 2), w.a[1] + w.dir[1] * (f.pos + f.breite / 2)]; return drin({ x: m[0], y: m[1] }); });
+      verbot.push(`a small, narrow, shallow or dark ${name} room seen through the passage — that room is ${m2(breite)} m wide and ${m2(tiefe)} m deep${breite > andere[1] + 0.2 ? ` (clearly LARGER than the ${andere[0]} room, ${m2(andere[1])} m)` : ""}${fen ? ", bright with daylight from its own window" : ""}${dusche ? `; its floor-level shower area is ${cm(dusche.w)} × ${cm(dusche.d)} cm` + (Math.max(dusche.w, dusche.d) > breite - 0.2 ? " and spans the full width of that room" : "") : ""}; the passage is ${cm(t.opt.durchgang)} cm wide and about 2,10 m high, so the view through it goes deep into a spacious room`);
+    });
+  });
   const entfallen = [];
   if (ist) {
     const anz = (v, t) => v.objekte.filter(o => o.typ === t).length;
